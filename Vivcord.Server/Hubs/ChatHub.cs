@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 using Vivcord.Server.DTO;
 using Vivcord.Server.Extensions;
 using Vivcord.Server.Services;
+using Vivcord.Server.Services.FriendQueryService;
 using Vivcord.Server.Services.MessagingServices;
 
 namespace Vivcord.Server.Hubs;
@@ -13,7 +14,7 @@ public class ChatHub(
     IMessageSendingService messageSendingService,
     IConversationQueryService conversationQueryService,
     IUserStatusService userStatusService,
-    IFriendService friendService) : Hub
+    IFriendQueryService friendQueryService) : Hub
 {
     public override async Task OnConnectedAsync()
     {
@@ -99,7 +100,7 @@ public class ChatHub(
 
     private async Task NotifyFriendsStatusAsync(Guid userId, bool isOnline, CancellationToken cancellationToken = default)
     {
-        var friendIds = await friendService.GetFriendIdsAsync(userId, cancellationToken);
+        var friendIds = await friendQueryService.GetFriendIdsAsync(userId, cancellationToken);
 
         if (friendIds.Count > 0)
         {

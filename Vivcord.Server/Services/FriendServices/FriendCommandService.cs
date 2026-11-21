@@ -7,26 +7,22 @@ using Vivcord.Server.Hubs;
 using Vivcord.Server.Mappers;
 using Vivcord.Server.Models;
 
-namespace Vivcord.Server.Services;
+namespace Vivcord.Server.Services.FriendCommandService;
 
-public interface IFriendService//CQRS separation maybe?
+public interface IFriendCommandService
 {
-    Task<ErrorOr<IReadOnlyList<FriendDTO>>> GetFriendListAsync(Guid userId, CancellationToken ct = default);
     Task<ErrorOr<ConversationDto>> SendFriendRequestAsync(Guid userId, string targetUsername, CancellationToken ct = default);
     Task<ErrorOr<Success>> AcceptFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default);
     Task<ErrorOr<Success>> DeclineFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default);
     Task<ErrorOr<Success>> CancelFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default);
     Task<ErrorOr<Success>> RemoveFriendAsync(Guid userId, string friendUsername, CancellationToken ct = default);
-    Task<ErrorOr<IReadOnlyList<PendingFriendRequestDto>>> GetIncomingRequestsAsync(Guid userId, CancellationToken ct = default);
-    Task<ErrorOr<IReadOnlyList<PendingFriendRequestDto>>> GetOutgoingRequestsAsync(Guid userId, CancellationToken ct = default);
-    Task<IReadOnlyList<Guid>> GetFriendIdsAsync(Guid userId, CancellationToken ct = default);
 }
 
-public class FriendService(
+public class FriendCommandService(
     MainDbContext dbContext,
     IConversationCommandService commandService,
     IUserStatusService? userStatusService = null,
-    IHubContext<ChatHub>? hubContext = null) : IFriendService
+    IHubContext<ChatHub>? hubContext = null) : IFriendCommandService
 {
     private async Task<List<Guid>> GetConversationMemberIdsAsync(long conversationId, CancellationToken ct)
     {
@@ -47,36 +43,15 @@ public class FriendService(
             await hubContext.Clients.Users(ids).SendAsync("FriendsUpdated", cancellationToken: ct);
         }
     }
-    public async Task<ErrorOr<IReadOnlyList<FriendDTO>>> GetFriendListAsync(Guid userId, CancellationToken ct = default)
+
+    private async Task<ErrorOr<Success>> ExecuteFriendRequestActionAsync(long conversationId, Func<Task<ErrorOr<Success>>> action, CancellationToken ct)
     {
-        // Direct conversations where current user is Joined and the request is not Pending
-        // (if the other user Left, current user still sees the conversation until they also remove it)
-        var directConversations = await dbContext.Conversations
-            .AsNoTracking()
-            .Where(c => c.Type == ConversationType.Direct &&
-                        c.Members.Count == 2 &&
-                        c.Members.Any(m => m.UserId == userId && m.Status == MemberStatus.Joined) &&
-                        c.Members.All(m => m.Status != MemberStatus.Pending))
-            .Include(c => c.Members).ThenInclude(m => m.User)
-            .ToListAsync(ct);
+        var memberIds = await GetConversationMemberIdsAsync(conversationId, ct);
+        var result = await action();
+        if (!result.IsError)
+            await NotifyFriendsUpdatedAsync(memberIds, ct);
 
-        var friends = directConversations.Select(c =>
-        {
-            var friendMember = c.Members.First(m => m.UserId != userId);
-            var friendUser = friendMember.User;
-            var isFriendOnline = friendMember.Status == MemberStatus.Joined &&
-                                 (userStatusService?.IsUserActive(friendUser.Id) ?? false);
-            return new FriendDTO(
-                friendUser.Id,
-                friendUser.UserName!,
-                !string.IsNullOrWhiteSpace(friendUser.DisplayName) ? friendUser.DisplayName : friendUser.UserName,
-                friendUser.ProfilePictureUrl,
-                isFriendOnline,
-                c.Id
-            );
-        }).ToList();
-
-        return friends;
+        return result;
     }
 
     public async Task<ErrorOr<ConversationDto>> SendFriendRequestAsync(Guid userId, string targetUsername, CancellationToken ct = default)
@@ -164,35 +139,23 @@ public class FriendService(
         return created;
     }
 
-    public async Task<ErrorOr<Success>> AcceptFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default)
-    {
-        var memberIds = await GetConversationMemberIdsAsync(conversationId, ct);
-        var result = await commandService.JoinConversationAsync(userId, conversationId, ConversationType.Direct, ct);
-        if (!result.IsError)
-            await NotifyFriendsUpdatedAsync(memberIds, ct);
+    public Task<ErrorOr<Success>> AcceptFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default) =>
+        ExecuteFriendRequestActionAsync(
+            conversationId,
+            () => commandService.JoinConversationAsync(userId, conversationId, ConversationType.Direct, ct),
+            ct);
 
-        return result;
-    }
+    public Task<ErrorOr<Success>> DeclineFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default) =>
+        ExecuteFriendRequestActionAsync(
+            conversationId,
+            () => commandService.RemoveFromConversationAsync(userId, conversationId, ConversationType.Direct, ct),
+            ct);
 
-    public async Task<ErrorOr<Success>> DeclineFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default)
-    {
-        var memberIds = await GetConversationMemberIdsAsync(conversationId, ct);
-        var result = await commandService.RemoveFromConversationAsync(userId, conversationId, ConversationType.Direct, ct);
-        if (!result.IsError)
-            await NotifyFriendsUpdatedAsync(memberIds, ct);
-
-        return result;
-    }
-
-    public async Task<ErrorOr<Success>> CancelFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default)
-    {
-        var memberIds = await GetConversationMemberIdsAsync(conversationId, ct);
-        var result = await commandService.RemoveFromConversationAsync(userId, conversationId, ConversationType.Direct, ct);
-        if (!result.IsError)
-            await NotifyFriendsUpdatedAsync(memberIds, ct);
-
-        return result;
-    }
+    public Task<ErrorOr<Success>> CancelFriendRequestAsync(Guid userId, long conversationId, CancellationToken ct = default) =>
+        ExecuteFriendRequestActionAsync(
+            conversationId,
+            () => commandService.RemoveFromConversationAsync(userId, conversationId, ConversationType.Direct, ct),
+            ct);
 
     public async Task<ErrorOr<Success>> RemoveFriendAsync(Guid userId, string friendUsername, CancellationToken ct = default)
     {
@@ -213,71 +176,5 @@ public class FriendService(
             await NotifyFriendsUpdatedAsync([userId, friendUser.Id], ct);
 
         return result;
-    }
-
-    public async Task<ErrorOr<IReadOnlyList<PendingFriendRequestDto>>> GetIncomingRequestsAsync(Guid userId, CancellationToken ct = default)
-    {
-        var conversations = await dbContext.Conversations
-            .AsNoTracking()
-            .Where(c => c.Type == ConversationType.Direct &&
-                        c.Members.Any(m => m.UserId == userId && m.Status == MemberStatus.Pending))
-            .Include(c => c.Members).ThenInclude(m => m.User)
-            .ToListAsync(ct);
-
-        var dtos = conversations.Select(c =>
-        {
-            var senderMember = c.Members.First(m => m.UserId != userId);
-            var currentMember = c.Members.First(m => m.UserId == userId);
-            var sender = senderMember.User;
-            return new PendingFriendRequestDto(
-                c.Id,
-                sender.Id,
-                sender.UserName!,
-                sender.DisplayName,
-                sender.ProfilePictureUrl,
-                currentMember.CreatedAt
-            );
-        }).ToList();
-
-        return dtos;
-    }
-
-    public async Task<ErrorOr<IReadOnlyList<PendingFriendRequestDto>>> GetOutgoingRequestsAsync(Guid userId, CancellationToken ct = default)
-    {
-        var conversations = await dbContext.Conversations
-            .AsNoTracking()
-            .Where(c => c.Type == ConversationType.Direct &&
-                        c.Members.Any(m => m.UserId == userId && m.Status == MemberStatus.Joined) &&
-                        c.Members.Any(m => m.UserId != userId && m.Status == MemberStatus.Pending && m.InvitedById == userId))
-            .Include(c => c.Members).ThenInclude(m => m.User)
-            .ToListAsync(ct);
-
-        var dtos = conversations.Select(c =>
-        {
-            var targetMember = c.Members.First(m => m.UserId != userId);
-            var target = targetMember.User;
-            return new PendingFriendRequestDto(
-                c.Id,
-                target.Id,
-                target.UserName!,
-                target.DisplayName,
-                target.ProfilePictureUrl,
-                c.CreatedAt
-            );
-        }).ToList();
-
-        return dtos;
-    }
-
-    public async Task<IReadOnlyList<Guid>> GetFriendIdsAsync(Guid userId, CancellationToken ct = default)
-    {
-        return await dbContext.ConversationMembers
-            .AsNoTracking()
-            .Where(cm => cm.UserId == userId && cm.Status == MemberStatus.Joined && cm.Conversation.Type == ConversationType.Direct)
-            .SelectMany(cm => cm.Conversation.Members)
-            .Where(m => m.UserId != userId && m.Status == MemberStatus.Joined)
-            .Select(m => m.UserId)
-            .Distinct()
-            .ToListAsync(ct);
     }
 }

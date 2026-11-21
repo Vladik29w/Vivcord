@@ -11,6 +11,8 @@ using Vivcord.Server.Hubs;
 using Vivcord.Server.Infastructure.Api;
 using Vivcord.Server.Infastructure.Jwt;
 using Vivcord.Server.Services;
+using Vivcord.Server.Services.FriendCommandService;
+using Vivcord.Server.Services.FriendQueryService;
 using Vivcord.Server.Services.MessagingServices;
 
 
@@ -32,7 +34,8 @@ builder.Services.AddScoped<IConversationQueryService, ConversationQueryService>(
 builder.Services.AddScoped<IConversationCommandService, ConversationCommandService>();
 builder.Services.AddScoped<IMessageReadingService, MessageReadingService>();
 builder.Services.AddScoped<IMessageSendingService, MessageSendingService>();
-builder.Services.AddScoped<IFriendService, FriendService>();
+builder.Services.AddScoped<IFriendCommandService, FriendCommandService>();
+builder.Services.AddScoped<IFriendQueryService, FriendQueryService>();
 builder.Services.AddScoped<IVoiceChatService, VoiceChatService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IGroupService, GroupService>();
