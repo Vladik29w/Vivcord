@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Vivcord.Server.DbContext;
 using Vivcord.Server.Models;
 using Vivcord.Server.Services;
+using Vivcord.Server.Services.FriendCommandService;
+using Vivcord.Server.Services.FriendQueryService;
 
 namespace Vivcord.xUnit.FriendTests
 {
@@ -12,7 +14,8 @@ namespace Vivcord.xUnit.FriendTests
         private readonly SqliteConnection _connection;
         private readonly MainDbContext _db;
         private readonly IConversationCommandService _commandService;
-        private readonly IFriendService _friendService;
+        private readonly IFriendCommandService _friendCommandService;
+        private readonly IFriendQueryService _friendQueryService;
 
         public FriendServiceTests()
         {
@@ -27,7 +30,8 @@ namespace Vivcord.xUnit.FriendTests
             _db.Database.EnsureCreated();
 
             _commandService = new ConversationCommandService(_db);
-            _friendService = new FriendService(_db, _commandService);
+            _friendCommandService = new FriendCommandService(_db, _commandService);
+            _friendQueryService = new FriendQueryService(_db, _commandService);
         }
 
         public void Dispose()
@@ -63,7 +67,7 @@ namespace Vivcord.xUnit.FriendTests
             var target = await CreateUserAsync("bob");
 
             // Act
-            var result = await _friendService.SendFriendRequestAsync(sender.Id, "bob");
+            var result = await _friendCommandService.SendFriendRequestAsync(sender.Id, "bob");
 
             // Assert
             Assert.False(result.IsError);
@@ -90,7 +94,7 @@ namespace Vivcord.xUnit.FriendTests
             var user = await CreateUserAsync("alice");
 
             // Act
-            var result = await _friendService.SendFriendRequestAsync(user.Id, "alice");
+            var result = await _friendCommandService.SendFriendRequestAsync(user.Id, "alice");
 
             // Assert
             Assert.True(result.IsError);
@@ -104,7 +108,7 @@ namespace Vivcord.xUnit.FriendTests
             var user = await CreateUserAsync("alice");
 
             // Act
-            var result = await _friendService.SendFriendRequestAsync(user.Id, "unknown");
+            var result = await _friendCommandService.SendFriendRequestAsync(user.Id, "unknown");
 
             // Assert
             Assert.True(result.IsError);
@@ -117,12 +121,12 @@ namespace Vivcord.xUnit.FriendTests
             // Arrange
             var sender = await CreateUserAsync("alice");
             var target = await CreateUserAsync("bob");
-            await _friendService.SendFriendRequestAsync(sender.Id, "bob");
+            await _friendCommandService.SendFriendRequestAsync(sender.Id, "bob");
 
             // Act: sender checks friends
-            var senderFriends = await _friendService.GetFriendListAsync(sender.Id);
+            var senderFriends = await _friendQueryService.GetFriendListAsync(sender.Id);
             // Act: target checks friends
-            var targetFriends = await _friendService.GetFriendListAsync(target.Id);
+            var targetFriends = await _friendQueryService.GetFriendListAsync(target.Id);
 
             // Assert: neither sees each other as friends yet!
             Assert.False(senderFriends.IsError);
@@ -138,22 +142,22 @@ namespace Vivcord.xUnit.FriendTests
             // Arrange
             var sender = await CreateUserAsync("alice");
             var target = await CreateUserAsync("bob", "Bob Display", "https://example.com/bob.png");
-            var sendResult = await _friendService.SendFriendRequestAsync(sender.Id, "bob");
+            var sendResult = await _friendCommandService.SendFriendRequestAsync(sender.Id, "bob");
 
             // Act: bob accepts
-            var acceptResult = await _friendService.AcceptFriendRequestAsync(target.Id, sendResult.Value.Id);
+            var acceptResult = await _friendCommandService.AcceptFriendRequestAsync(target.Id, sendResult.Value.Id);
 
             // Assert
             Assert.False(acceptResult.IsError);
 
-            var senderFriends = await _friendService.GetFriendListAsync(sender.Id);
+            var senderFriends = await _friendQueryService.GetFriendListAsync(sender.Id);
             Assert.False(senderFriends.IsError);
             var friendOfAlice = Assert.Single(senderFriends.Value);
             Assert.Equal(target.Id, friendOfAlice.Id);
             Assert.Equal("bob", friendOfAlice.UserName);
             Assert.Equal("Bob Display", friendOfAlice.DisplayName);
 
-            var targetFriends = await _friendService.GetFriendListAsync(target.Id);
+            var targetFriends = await _friendQueryService.GetFriendListAsync(target.Id);
             Assert.False(targetFriends.IsError);
             var friendOfBob = Assert.Single(targetFriends.Value);
             Assert.Equal(sender.Id, friendOfBob.Id);
@@ -166,10 +170,10 @@ namespace Vivcord.xUnit.FriendTests
             // Arrange
             var sender = await CreateUserAsync("alice");
             var target = await CreateUserAsync("bob");
-            var sendResult = await _friendService.SendFriendRequestAsync(sender.Id, "bob");
+            var sendResult = await _friendCommandService.SendFriendRequestAsync(sender.Id, "bob");
 
             // Act: bob declines
-            var declineResult = await _friendService.DeclineFriendRequestAsync(target.Id, sendResult.Value.Id);
+            var declineResult = await _friendCommandService.DeclineFriendRequestAsync(target.Id, sendResult.Value.Id);
 
             // Assert
             Assert.False(declineResult.IsError);
@@ -183,10 +187,10 @@ namespace Vivcord.xUnit.FriendTests
             // Arrange
             var sender = await CreateUserAsync("alice");
             var target = await CreateUserAsync("bob");
-            var sendResult = await _friendService.SendFriendRequestAsync(sender.Id, "bob");
+            var sendResult = await _friendCommandService.SendFriendRequestAsync(sender.Id, "bob");
 
             // Act: alice cancels
-            var cancelResult = await _friendService.CancelFriendRequestAsync(sender.Id, sendResult.Value.Id);
+            var cancelResult = await _friendCommandService.CancelFriendRequestAsync(sender.Id, sendResult.Value.Id);
 
             // Assert
             Assert.False(cancelResult.IsError);
@@ -200,8 +204,8 @@ namespace Vivcord.xUnit.FriendTests
             // Arrange
             var sender = await CreateUserAsync("alice");
             var target = await CreateUserAsync("bob");
-            var sendResult = await _friendService.SendFriendRequestAsync(sender.Id, "bob");
-            await _friendService.AcceptFriendRequestAsync(target.Id, sendResult.Value.Id);
+            var sendResult = await _friendCommandService.SendFriendRequestAsync(sender.Id, "bob");
+            await _friendCommandService.AcceptFriendRequestAsync(target.Id, sendResult.Value.Id);
 
             // Add a message
             _db.Messages.Add(new Message
@@ -215,7 +219,7 @@ namespace Vivcord.xUnit.FriendTests
             await _db.SaveChangesAsync();
 
             // Act: alice removes bob
-            var removeResult = await _friendService.RemoveFriendAsync(sender.Id, "bob");
+            var removeResult = await _friendCommandService.RemoveFriendAsync(sender.Id, "bob");
 
             // Assert
             Assert.False(removeResult.IsError);
@@ -232,11 +236,11 @@ namespace Vivcord.xUnit.FriendTests
             Assert.Equal(MemberStatus.Joined, bobMember.Status);
 
             // Alice no longer sees Bob in her friend list, but Bob STILL sees Alice until Bob also removes her
-            var aliceFriends = await _friendService.GetFriendListAsync(sender.Id);
+            var aliceFriends = await _friendQueryService.GetFriendListAsync(sender.Id);
             Assert.False(aliceFriends.IsError);
             Assert.Empty(aliceFriends.Value);
 
-            var bobFriends = await _friendService.GetFriendListAsync(target.Id);
+            var bobFriends = await _friendQueryService.GetFriendListAsync(target.Id);
             Assert.False(bobFriends.IsError);
             var remainingFriendForBob = Assert.Single(bobFriends.Value);
             Assert.Equal("alice", remainingFriendForBob.UserName);
@@ -248,11 +252,11 @@ namespace Vivcord.xUnit.FriendTests
             // Arrange
             var sender = await CreateUserAsync("alice");
             var target = await CreateUserAsync("bob");
-            var sendResult = await _friendService.SendFriendRequestAsync(sender.Id, "bob");
-            await _friendService.AcceptFriendRequestAsync(target.Id, sendResult.Value.Id);
+            var sendResult = await _friendCommandService.SendFriendRequestAsync(sender.Id, "bob");
+            await _friendCommandService.AcceptFriendRequestAsync(target.Id, sendResult.Value.Id);
 
             // Alice removes Bob
-            await _friendService.RemoveFriendAsync(sender.Id, "bob");
+            await _friendCommandService.RemoveFriendAsync(sender.Id, "bob");
 
             // Act: Bob now also removes/leaves the conversation
             var bobLeaveResult = await _commandService.RemoveFromConversationAsync(target.Id, sendResult.Value.Id, ConversationType.Direct);
@@ -274,13 +278,13 @@ namespace Vivcord.xUnit.FriendTests
             var charlie = await CreateUserAsync("charlie");
 
             // Alice requests Bob
-            await _friendService.SendFriendRequestAsync(alice.Id, "bob");
+            await _friendCommandService.SendFriendRequestAsync(alice.Id, "bob");
             // Charlie requests Alice
-            await _friendService.SendFriendRequestAsync(charlie.Id, "alice");
+            await _friendCommandService.SendFriendRequestAsync(charlie.Id, "alice");
 
             // Act
-            var aliceIncoming = await _friendService.GetIncomingRequestsAsync(alice.Id);
-            var aliceOutgoing = await _friendService.GetOutgoingRequestsAsync(alice.Id);
+            var aliceIncoming = await _friendQueryService.GetIncomingRequestsAsync(alice.Id);
+            var aliceOutgoing = await _friendQueryService.GetOutgoingRequestsAsync(alice.Id);
 
             // Assert
             Assert.False(aliceIncoming.IsError);
@@ -301,14 +305,14 @@ namespace Vivcord.xUnit.FriendTests
             var charlie = await CreateUserAsync("charlie");
 
             // Alice and Bob are friends (accepted)
-            var req1 = await _friendService.SendFriendRequestAsync(alice.Id, "bob");
-            await _friendService.AcceptFriendRequestAsync(bob.Id, req1.Value.Id);
+            var req1 = await _friendCommandService.SendFriendRequestAsync(alice.Id, "bob");
+            await _friendCommandService.AcceptFriendRequestAsync(bob.Id, req1.Value.Id);
 
             // Alice and Charlie: pending
-            await _friendService.SendFriendRequestAsync(alice.Id, "charlie");
+            await _friendCommandService.SendFriendRequestAsync(alice.Id, "charlie");
 
             // Act
-            var friendIds = await _friendService.GetFriendIdsAsync(alice.Id);
+            var friendIds = await _friendQueryService.GetFriendIdsAsync(alice.Id);
 
             // Assert: only Bob
             Assert.Single(friendIds);
