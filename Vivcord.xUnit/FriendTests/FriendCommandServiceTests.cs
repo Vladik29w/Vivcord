@@ -9,7 +9,7 @@ using Vivcord.Server.Services.FriendQueryService;
 
 namespace Vivcord.xUnit.FriendTests
 {
-    public class FriendServiceTests : IDisposable
+    public class FriendCommandServiceTests : IDisposable
     {
         private readonly SqliteConnection _connection;
         private readonly MainDbContext _db;
@@ -17,7 +17,7 @@ namespace Vivcord.xUnit.FriendTests
         private readonly IFriendCommandService _friendCommandService;
         private readonly IFriendQueryService _friendQueryService;
 
-        public FriendServiceTests()
+        public FriendCommandServiceTests()
         {
             _connection = new SqliteConnection("DataSource=:memory:");
             _connection.Open();
@@ -113,27 +113,6 @@ namespace Vivcord.xUnit.FriendTests
             // Assert
             Assert.True(result.IsError);
             Assert.Equal(ErrorType.NotFound, result.FirstError.Type);
-        }
-
-        [Fact]
-        public async Task GetFriendList_WhenOnlyPending_ReturnsEmpty()
-        {
-            // Arrange
-            var sender = await CreateUserAsync("alice");
-            var target = await CreateUserAsync("bob");
-            await _friendCommandService.SendFriendRequestAsync(sender.Id, "bob");
-
-            // Act: sender checks friends
-            var senderFriends = await _friendQueryService.GetFriendListAsync(sender.Id);
-            // Act: target checks friends
-            var targetFriends = await _friendQueryService.GetFriendListAsync(target.Id);
-
-            // Assert: neither sees each other as friends yet!
-            Assert.False(senderFriends.IsError);
-            Assert.Empty(senderFriends.Value);
-
-            Assert.False(targetFriends.IsError);
-            Assert.Empty(targetFriends.Value);
         }
 
         [Fact]
@@ -267,56 +246,6 @@ namespace Vivcord.xUnit.FriendTests
             // Since 0 active Joined members remain, the conversation is purged!
             var convExists = await _db.Conversations.AnyAsync(c => c.Id == sendResult.Value.Id);
             Assert.False(convExists);
-        }
-
-        [Fact]
-        public async Task GetIncomingAndOutgoingRequests_WorkCorrectly()
-        {
-            // Arrange
-            var alice = await CreateUserAsync("alice");
-            var bob = await CreateUserAsync("bob");
-            var charlie = await CreateUserAsync("charlie");
-
-            // Alice requests Bob
-            await _friendCommandService.SendFriendRequestAsync(alice.Id, "bob");
-            // Charlie requests Alice
-            await _friendCommandService.SendFriendRequestAsync(charlie.Id, "alice");
-
-            // Act
-            var aliceIncoming = await _friendQueryService.GetIncomingRequestsAsync(alice.Id);
-            var aliceOutgoing = await _friendQueryService.GetOutgoingRequestsAsync(alice.Id);
-
-            // Assert
-            Assert.False(aliceIncoming.IsError);
-            Assert.Single(aliceIncoming.Value);
-            Assert.Equal("charlie", aliceIncoming.Value[0].UserName);
-
-            Assert.False(aliceOutgoing.IsError);
-            Assert.Single(aliceOutgoing.Value);
-            Assert.Equal("bob", aliceOutgoing.Value[0].UserName);
-        }
-
-        [Fact]
-        public async Task GetFriendIdsAsync_ReturnsOnlyJoinedFriendGuids()
-        {
-            // Arrange
-            var alice = await CreateUserAsync("alice");
-            var bob = await CreateUserAsync("bob");
-            var charlie = await CreateUserAsync("charlie");
-
-            // Alice and Bob are friends (accepted)
-            var req1 = await _friendCommandService.SendFriendRequestAsync(alice.Id, "bob");
-            await _friendCommandService.AcceptFriendRequestAsync(bob.Id, req1.Value.Id);
-
-            // Alice and Charlie: pending
-            await _friendCommandService.SendFriendRequestAsync(alice.Id, "charlie");
-
-            // Act
-            var friendIds = await _friendQueryService.GetFriendIdsAsync(alice.Id);
-
-            // Assert: only Bob
-            Assert.Single(friendIds);
-            Assert.Equal(bob.Id, friendIds[0]);
         }
     }
 }
