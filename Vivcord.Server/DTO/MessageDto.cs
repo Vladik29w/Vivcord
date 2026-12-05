@@ -14,6 +14,7 @@ namespace Vivcord.Server.DTO
         public string? SenderName { get; init; }
         public string? SenderAvatarUrl { get; init; }
         public required string Text { get; init; }
+        public string? Reaction { get; init; }
         public string? AttachmentUrl { get; init; }
         public string? AttachmentType { get; init; }
         public DateTimeOffset CreatedAt { get; init; }

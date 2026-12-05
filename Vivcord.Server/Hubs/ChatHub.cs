@@ -14,7 +14,8 @@ public class ChatHub(
     IMessageSendingService messageSendingService,
     IConversationQueryService conversationQueryService,
     IUserStatusService userStatusService,
-    IFriendQueryService friendQueryService) : Hub
+    IFriendQueryService friendQueryService,
+    IMessageReactingService messageReactingService) : Hub
 {
     public override async Task OnConnectedAsync()
     {
@@ -96,6 +97,35 @@ public class ChatHub(
             dto.ConversationId.ToString());
 
         return saved;
+    }
+
+    public async Task<ErrorOr<Success>> ReactToMessage(long conversationId, long messageId, string reaction)
+    {
+        var result = await messageReactingService.ReactToMessage(conversationId, messageId, reaction);
+        if (result.IsError)
+            return result.Errors;
+
+        await Clients.Group(conversationId.ToString()).SendAsync(
+            "ReceiveReaction",
+            messageId.ToString(),
+            reaction,
+            Context.ConnectionAborted);
+
+        return Result.Success;
+    }
+
+    public async Task<ErrorOr<Success>> RemoveReactionFromMessage(long conversationId, long messageId)
+    {
+        var result = await messageReactingService.RemoveReactionFromMessage(conversationId, messageId);
+        if (result.IsError)
+            return result.Errors;
+
+        await Clients.Group(conversationId.ToString()).SendAsync(
+            "RemoveReaction",
+            messageId.ToString(),
+            Context.ConnectionAborted);
+
+        return Result.Success;
     }
 
     private async Task NotifyFriendsStatusAsync(Guid userId, bool isOnline, CancellationToken cancellationToken = default)

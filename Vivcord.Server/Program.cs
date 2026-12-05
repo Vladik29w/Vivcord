@@ -34,6 +34,7 @@ builder.Services.AddScoped<IConversationQueryService, ConversationQueryService>(
 builder.Services.AddScoped<IConversationCommandService, ConversationCommandService>();
 builder.Services.AddScoped<IMessageReadingService, MessageReadingService>();
 builder.Services.AddScoped<IMessageSendingService, MessageSendingService>();
+builder.Services.AddScoped<IMessageReactingService, MessageReactingService>();
 builder.Services.AddScoped<IFriendCommandService, FriendCommandService>();
 builder.Services.AddScoped<IFriendQueryService, FriendQueryService>();
 builder.Services.AddScoped<IVoiceChatService, VoiceChatService>();

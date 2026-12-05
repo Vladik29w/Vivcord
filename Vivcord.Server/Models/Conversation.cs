@@ -64,6 +64,7 @@ namespace Vivcord.Server.Models
         public AppUser Sender { get; set; } = null!;
 
         public string Content { get; set; } = string.Empty;
+        public string? Reaction { get; set; }
         public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
         public DateTimeOffset? EditedAt { get; set; }
         public string? AttachmentUrl { get; set; }
