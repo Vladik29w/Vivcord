@@ -145,7 +145,7 @@ export class HomeComponent implements OnInit {
     this.saveWidth(DEFAULT_SIDEBAR_WIDTH);
   }
 
-  onResizerKeyDown(event: KeyboardEvent): void {
+  onResizerKeyDown(event: KeyboardEvent): void {//del mb
     const step = 20;
     if (event.key === 'ArrowLeft') {
       event.preventDefault();

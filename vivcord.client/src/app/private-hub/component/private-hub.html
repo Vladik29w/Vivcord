@@ -50,7 +50,7 @@
   </header>
 
   <!-- 2. Main Messages Stream -->
-  <main #messagesViewport class="chat-messages-viewport">
+  <main #messagesViewport class="chat-messages-viewport" (scroll)="closeReactionPicker()">
     <div class="chat-messages-container">
       @for (msg of messages(); track $index) {
         <div class="message-group" [class.is-mine]="isMyMessage(msg.senderId)">
@@ -76,33 +76,77 @@
               <span class="message-time">{{ formatMessageTime(msg.timestamp) }}</span>
             </div>
 
-            <div class="message-bubble" 
-                 [class.bubble-self]="isMyMessage(msg.senderId)" 
-                 [class.bubble-other]="!isMyMessage(msg.senderId)"
-                 [class.only-attachment]="!msg.text && msg.attachmentUrl">
-              @if (msg.text) {
-                <p class="message-text">{{ msg.text }}</p>
-              }
+            <div class="message-bubble-row">
+              <div class="message-bubble"
+                   [class.bubble-self]="isMyMessage(msg.senderId)"
+                   [class.bubble-other]="!isMyMessage(msg.senderId)"
+                   [class.only-attachment]="!msg.text && msg.attachmentUrl">
+                @if (msg.text) {
+                  <p class="message-text">{{ msg.text }}</p>
+                }
 
-              @if (msg.attachmentType === 'image' && msg.attachmentUrl) {
-                <div class="attachment-wrapper image-attachment">
-                  <img [src]="msg.attachmentUrl" alt="Attachment" loading="lazy" />
+                @if (msg.attachmentType === 'image' && msg.attachmentUrl) {
+                  <div class="attachment-wrapper image-attachment">
+                    <img [src]="msg.attachmentUrl" alt="Attachment" loading="lazy" />
+                  </div>
+                }
+
+                @if (msg.attachmentType === 'video' && msg.attachmentUrl) {
+                  <div class="attachment-wrapper video-attachment">
+                    <video [src]="msg.attachmentUrl" controls preload="metadata"></video>
+                  </div>
+                }
+
+                @if (msg.status === 'sending') {
+                  <span class="status-indicator sending">Sending...</span>
+                }
+                @if (msg.status === 'error') {
+                  <span class="status-indicator error">Failed to send</span>
+                }
+              </div>
+
+              @if (canReactToMessage(msg)) {
+                <div class="message-actions" [class.visible]="activeReactionMessageId() === msg.id">
+                  <button
+                    type="button"
+                    class="btn-add-reaction"
+                    [class.active]="activeReactionMessageId() === msg.id"
+                    [disabled]="isReactionPending(msg.id)"
+                    (click)="openReactionPicker(msg, $event)"
+                    [title]="msg.reaction ? 'Change reaction' : 'Add reaction'"
+                    aria-label="Add reaction">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9"/>
+                      <path d="M8.5 14.5s1.3 1.75 3.5 1.75 3.5-1.75 3.5-1.75"/>
+                      <line x1="9" y1="9.5" x2="9.01" y2="9.5"/>
+                      <line x1="15" y1="9.5" x2="15.01" y2="9.5"/>
+                    </svg>
+                  </button>
                 </div>
-              }
-
-              @if (msg.attachmentType === 'video' && msg.attachmentUrl) {
-                <div class="attachment-wrapper video-attachment">
-                  <video [src]="msg.attachmentUrl" controls preload="metadata"></video>
-                </div>
-              }
-
-              @if (msg.status === 'sending') {
-                <span class="status-indicator sending">Sending...</span>
-              }
-              @if (msg.status === 'error') {
-                <span class="status-indicator error">Failed to send</span>
               }
             </div>
+
+            @if (msg.reaction) {
+              <div class="message-reactions">
+                @if (canReactToMessage(msg)) {
+                  <button
+                    type="button"
+                    class="reaction-badge interactive"
+                    [class.pending]="isReactionPending(msg.id)"
+                    [disabled]="isReactionPending(msg.id)"
+                    (click)="removeReaction(msg)"
+                    title="Click to remove reaction"
+                    aria-label="Remove reaction">
+                    <span class="reaction-emoji">{{ msg.reaction }}</span>
+                    <span class="reaction-remove-icon" aria-hidden="true">×</span>
+                  </button>
+                } @else {
+                  <span class="reaction-badge" title="Reaction">
+                    <span class="reaction-emoji">{{ msg.reaction }}</span>
+                  </span>
+                }
+              </div>
+            }
           </div>
         </div>
       } @empty {
@@ -114,6 +158,26 @@
       }
     </div>
   </main>
+
+  @if (activeReactionMessageId() && reactionPickerPosition(); as pos) {
+    <div
+      class="reaction-picker-popover"
+      [style.top.px]="pos.top"
+      [style.left.px]="pos.left"
+      (click)="$event.stopPropagation()">
+      <emoji-mart
+        [isNative]="true"
+        [darkMode]="isDarkMode()"
+        [showPreview]="false"
+        [enableSearch]="true"
+        [autoFocus]="true"
+        [perLine]="8"
+        [emojiSize]="22"
+        color="var(--accent-primary)"
+        (emojiSelect)="onEmojiSelected($event)">
+      </emoji-mart>
+    </div>
+  }
 
   <!-- 3. Bottom Input Bar -->
   <footer class="chat-input-bar">
@@ -128,18 +192,18 @@
 
     <div class="input-row-container">
       <!-- Media Upload / Attachment Button (Left) -->
-      <input 
-        #fileInput 
-        type="file" 
-        accept="image/*,video/*" 
-        style="display:none" 
-        (change)="onFileSelected($event)" 
+      <input
+        #fileInput
+        type="file"
+        accept="image/*,video/*"
+        style="display:none"
+        (change)="onFileSelected($event)"
         />
-      <button 
-        type="button" 
-        class="btn-media-attach" 
-        (click)="fileInput.click()" 
-        [disabled]="isUploading() || !canSendMessages()" 
+      <button
+        type="button"
+        class="btn-media-attach"
+        (click)="fileInput.click()"
+        [disabled]="isUploading() || !canSendMessages()"
         title="Attach media">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
@@ -167,24 +231,24 @@
 
       <!-- Message Text Input (Center) -->
       <div class="message-input-wrapper">
-        <input 
-          #msgInput 
-          type="text" 
-          [placeholder]="canSendMessages() ? 'Some message...' : 'User has left the conversation'" 
+        <input
+          #msgInput
+          type="text"
+          [placeholder]="canSendMessages() ? 'Some message...' : 'User has left the conversation'"
           [value]="messageText()"
           (input)="messageText.set($any($event.target).value)"
-          (keyup.enter)="send(msgInput.value); msgInput.value = ''" 
-          [disabled]="isUploading() || !canSendMessages()" 
-          autofocus 
+          (keyup.enter)="send(msgInput.value); msgInput.value = ''"
+          [disabled]="isUploading() || !canSendMessages()"
+          autofocus
         />
       </div>
 
       <!-- Send Button (Right: Icon only) -->
-      <button 
-        type="button" 
-        class="btn-send-message icon-only" 
-        (click)="send(msgInput.value); msgInput.value = ''" 
-        [disabled]="isUploading() || !canSendMessages() || (!messageText().trim() && !selectedFile())" 
+      <button
+        type="button"
+        class="btn-send-message icon-only"
+        (click)="send(msgInput.value); msgInput.value = ''"
+        [disabled]="isUploading() || !canSendMessages() || (!messageText().trim() && !selectedFile())"
         title="Send">
         @if (isUploading()) {
           <span class="spinner"></span>

@@ -6,6 +6,7 @@ export interface MessageDTO {
   senderName?: string;
   senderAvatarUrl?: string | null;
   text: string;
+  reaction?: string | null;
   status: MessageStatus;
   attachmentUrl?: string;
   attachmentType?: 'image' | 'video';

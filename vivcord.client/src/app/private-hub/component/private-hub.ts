@@ -8,28 +8,36 @@ import {
   ChangeDetectionStrategy,
   input,
   effect,
+  untracked,
   ViewChild,
   ElementRef,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, switchMap, tap, of } from 'rxjs';
 import { Router } from '@angular/router';
+import { PickerComponent } from '@ctrl/ngx-emoji-mart';
+import { EmojiEvent } from '@ctrl/ngx-emoji-mart/ngx-emoji';
 import { PrivateHubService } from '../service/private-hub.service';
 import { AccountService } from '@account/service/account.service';
 import { MessageDTO } from '../../shared/messaging/dto/message.dto';
 import { VoiceCallApiService } from '../../voice-chat/service/voice-call-api.service';
 import { LiveKitService } from '../../voice-chat/service/live-kit.service';
 import { ToastService } from '../../shared/toast/service/toast.service';
+import { ThemeService } from '../../shared/services/theme.service';
 import { environment } from '../../../environments/environment';
 import { KlipyComponent } from '../../shared/messaging/klipy/component/klipy';
 
 @Component({
   selector: 'app-private-hub',
   standalone: true,
-  imports: [KlipyComponent],
+  imports: [KlipyComponent, PickerComponent],
   templateUrl: './private-hub.html',
   styleUrl: './private-hub.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(window:keydown.escape)': 'closeReactionPicker()',
+    '(document:click)': 'onDocumentClick($event)',
+  },
 })
 export class PrivateHubComponent implements OnInit {
   @ViewChild('messagesViewport') private messagesViewport?: ElementRef<HTMLElement>;
@@ -39,6 +47,7 @@ export class PrivateHubComponent implements OnInit {
   private readonly chatService = inject(PrivateHubService);
   private readonly accountService = inject(AccountService);
   private readonly toastService = inject(ToastService);
+  private readonly themeService = inject(ThemeService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly voiceCallApi = inject(VoiceCallApiService);
   public readonly livekitService = inject(LiveKitService);
@@ -48,6 +57,7 @@ export class PrivateHubComponent implements OnInit {
   public readonly isStartingCall = signal(false);
   public readonly isCallActive = computed(() => this.livekitService.isConnected());
   public readonly senderId = computed(() => this.accountService.currentUser()?.id);
+  public readonly isDarkMode = computed(() => this.themeService.theme() === 'dark');
 
   public readonly currentUserNickname = computed(() => {
     const user = this.accountService.currentUser();
@@ -67,6 +77,13 @@ export class PrivateHubComponent implements OnInit {
   public readonly isUploading = signal(false);
   public readonly showGifPicker = signal(false);
 
+  public readonly activeReactionMessageId = signal<string | null>(null);
+  public readonly reactionPickerPosition = signal<{ top: number; left: number } | null>(null);
+  public readonly pendingReactionIds = signal<ReadonlySet<string>>(new Set());
+
+  private lastMessageCount = 0;
+  private lastConversationId: string | null = null;
+
   public readonly myProfilePictureUrl = computed(
     () => this.accountService.currentUser()?.profilePictureUrl ?? null
   );
@@ -83,68 +100,77 @@ export class PrivateHubComponent implements OnInit {
 
   constructor() {
     effect(() => {
-      this.messages();
-      this.scrollToBottom();
+      const msgs = this.messages();
+      const convId = this.conversationId();
+      if (convId !== this.lastConversationId || msgs.length !== this.lastMessageCount) {
+        this.lastConversationId = convId;
+        this.lastMessageCount = msgs.length;
+        this.scrollToBottom();
+      }
     });
 
     effect(() => {
       const username = this.usernameParam();
       if (!username) return;
 
-      localStorage.setItem('lastChat', username);//loop?
-      this.conversationId.set(null);
+      untracked(() => {
+        this.closeReactionPicker();
+        localStorage.setItem('lastChat', username);
+        this.conversationId.set(null);
 
-      this.chatService
-        .loadUserProfile(username)
-        .pipe(
-          tap(profile => {
-            const targetId = profile.id || profile.userId || '';
-            this.targetUserId.set(targetId);
-            this.targetDisplayName.set(profile.displayName || profile.userName);
-            this.targetProfilePictureUrl.set(profile.profilePictureUrl ?? null);
-            this.isTargetOnline.set(profile.isOnline ?? false);
-          }),
-          switchMap(profile => {
-            const targetId = profile.id || profile.userId || '';
-            return forkJoin({
-              conv: this.chatService.findDirectConversation(username, targetId),
-              history: targetId ? this.chatService.loadChatHistory(targetId) : of([] as MessageDTO[]),
-            });
-          }),
-          takeUntilDestroyed(this.destroyRef)
-        )
-        .subscribe({
-          next: ({ conv, history }) => {
-            if (!conv) {
-              // User is not an active member of this direct conversation (e.g. removed friend or not friends)
+        this.chatService
+          .loadUserProfile(username)
+          .pipe(
+            tap(profile => {
+              const targetId = profile.id || profile.userId || '';
+              this.targetUserId.set(targetId);
+              this.targetDisplayName.set(profile.displayName || profile.userName);
+              this.targetProfilePictureUrl.set(profile.profilePictureUrl ?? null);
+              this.isTargetOnline.set(profile.isOnline ?? false);
+            }),
+            switchMap(profile => {
+              const targetId = profile.id || profile.userId || '';
+              return forkJoin({
+                conv: this.chatService.findDirectConversation(username, targetId),
+                history: targetId ? this.chatService.loadChatHistory(targetId) : of([] as MessageDTO[]),
+              });
+            }),
+            takeUntilDestroyed(this.destroyRef)
+          )
+          .subscribe({
+            next: ({ conv, history }) => {
+              if (!conv) {
+                // User is not an active member of this direct conversation (e.g. removed friend or not friends)
+                this.router.navigate(['/']);
+                return;
+              }
+              const resolvedConvId = conv.id;
+              const bothJoined =
+                conv.members?.length === 2 && conv.members.every(m => m.status === 'Joined');
+              this.conversationId.set(resolvedConvId);
+              this.canSendMessages.set(bothJoined);
+              if (!bothJoined) {
+                this.isTargetOnline.set(false);
+              }
+              if (resolvedConvId) {
+                this.chatService.joinConversation(resolvedConvId);
+              }
+              this.messages.set(history);
+              this.scrollToBottom();
+            },
+            error: err => {
+              console.error('[PrivateHubComponent] Failed to load chat:', err);
               this.router.navigate(['/']);
-              return;
-            }
-            const resolvedConvId = conv.id;
-            const bothJoined =
-              conv.members?.length === 2 && conv.members.every(m => m.status === 'Joined');
-            this.conversationId.set(resolvedConvId);
-            this.canSendMessages.set(bothJoined);
-            if (!bothJoined) {
-              this.isTargetOnline.set(false);
-            }
-            if (resolvedConvId) {
-              this.chatService.joinConversation(resolvedConvId);
-            }
-            this.messages.set(history);
-            this.scrollToBottom();
-          },
-          error: err => {
-            console.error('[PrivateHubComponent] Failed to load chat:', err);
-            this.router.navigate(['/']);
-          },
-        });
+            },
+          });
+      });
     });
   }
 
   ngOnInit(): void {
     this.chatService.connectToHub();
     this.subscribeToIncomingMessages();
+    this.subscribeToReactionUpdates();
 
     this.chatService.userStatusChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -216,6 +242,177 @@ export class PrivateHubComponent implements OnInit {
   public isMyMessage(msgSenderId: string): boolean {
     const current = this.senderId();
     return !!current && msgSenderId.toLowerCase() === current.toLowerCase();
+  }
+
+  public canReactToMessage(msg: MessageDTO): boolean {
+    const convId = msg.conversationId || this.conversationId();
+    return (
+      !this.isMyMessage(msg.senderId) &&
+      msg.status === 'sent' &&
+      /^\d+$/.test(msg.id) &&
+      !!convId &&
+      /^\d+$/.test(convId)
+    );
+  }
+
+  public isReactionPending(messageId: string): boolean {
+    return this.pendingReactionIds().has(messageId);
+  }
+
+  public openReactionPicker(msg: MessageDTO, event: MouseEvent): void {
+    event.stopPropagation();
+
+    if (!this.canReactToMessage(msg) || this.isReactionPending(msg.id)) {
+      return;
+    }
+
+    if (this.activeReactionMessageId() === msg.id) {
+      this.closeReactionPicker();
+      return;
+    }
+
+    const trigger = event.currentTarget as HTMLElement | null;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const pickerWidth = 310;
+    const pickerHeight = 370;
+    const gap = 8;
+    const margin = 12;
+
+    let left = rect.right + gap;
+    if (left + pickerWidth > window.innerWidth - margin) {
+      left = Math.max(margin, rect.left - pickerWidth - gap);
+    }
+    if (left + pickerWidth > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - pickerWidth - margin);
+    }
+
+    let top = rect.top - 16;
+    if (top + pickerHeight > window.innerHeight - margin) {
+      top = Math.max(margin, window.innerHeight - pickerHeight - margin);
+    }
+    if (top < margin) {
+      top = margin;
+    }
+
+    this.activeReactionMessageId.set(msg.id);
+    this.reactionPickerPosition.set({ top, left });
+  }
+
+  public closeReactionPicker(): void {
+    if (this.activeReactionMessageId() !== null) {
+      this.activeReactionMessageId.set(null);
+      this.reactionPickerPosition.set(null);
+    }
+  }
+
+  public onDocumentClick(event: MouseEvent): void {
+    if (!this.activeReactionMessageId()) return;
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('.reaction-picker-popover, .btn-add-reaction')) {
+      this.closeReactionPicker();
+    }
+  }
+
+  public onEmojiSelected(event: EmojiEvent): void {
+    const emoji = event.emoji?.native;
+    const messageId = this.activeReactionMessageId();
+    this.closeReactionPicker();
+
+    if (!emoji || !messageId) return;
+
+    const msg = this.messages().find(m => m.id === messageId);
+    if (!msg || !this.canReactToMessage(msg)) return;
+
+    if (msg.reaction === emoji) {
+      this.removeReaction(msg);
+      return;
+    }
+
+    this.setReaction(msg, emoji);
+  }
+
+  public setReaction(msg: MessageDTO, reaction: string): void {
+    const convId = msg.conversationId || this.conversationId();
+    if (!convId || !this.canReactToMessage(msg) || this.isReactionPending(msg.id)) return;
+
+    const previousReaction = msg.reaction ?? null;
+    this.setReactionPending(msg.id, true);
+    this.updateMessageReaction(msg.id, reaction);
+
+    this.chatService
+      .reactToMessage(convId, msg.id, reaction)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.setReactionPending(msg.id, false);
+        },
+        error: err => {
+          console.error('[PrivateHubComponent] Failed to add reaction:', err);
+          this.updateMessageReaction(msg.id, previousReaction);
+          this.setReactionPending(msg.id, false);
+          this.toastService.show({
+            title: 'Reaction failed',
+            message: 'Could not add reaction to the message.',
+            type: 'error',
+          });
+        },
+      });
+  }
+
+  public removeReaction(msg: MessageDTO): void {
+    const convId = msg.conversationId || this.conversationId();
+    if (!convId || !this.canReactToMessage(msg) || !msg.reaction || this.isReactionPending(msg.id)) return;
+
+    const previousReaction = msg.reaction;
+    this.setReactionPending(msg.id, true);
+    this.updateMessageReaction(msg.id, null);
+
+    this.chatService
+      .removeReactionFromMessage(convId, msg.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.setReactionPending(msg.id, false);
+        },
+        error: err => {
+          console.error('[PrivateHubComponent] Failed to remove reaction:', err);
+          this.updateMessageReaction(msg.id, previousReaction);
+          this.setReactionPending(msg.id, false);
+          this.toastService.show({
+            title: 'Reaction failed',
+            message: 'Could not remove reaction from the message.',
+            type: 'error',
+          });
+        },
+      });
+  }
+
+  private updateMessageReaction(messageId: string, reaction: string | null): void {
+    this.messages.update(msgs =>
+      msgs.map(m => (m.id === messageId ? { ...m, reaction } : m))
+    );
+  }
+
+  private setReactionPending(messageId: string, pending: boolean): void {
+    this.pendingReactionIds.update(current => {
+      const next = new Set(current);
+      if (pending) {
+        next.add(messageId);
+      } else {
+        next.delete(messageId);
+      }
+      return next;
+    });
+  }
+
+  private subscribeToReactionUpdates(): void {
+    this.chatService.reactionUpdated$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ messageId, reaction }) => {
+        this.updateMessageReaction(messageId, reaction);
+      });
   }
 
   public formatMessageTime(timestamp?: string | Date): string {
@@ -382,11 +579,14 @@ export class PrivateHubComponent implements OnInit {
   public scrollToBottom(smooth = false): void {
     setTimeout(() => {
       const el = this.messagesViewport?.nativeElement;
-      if (el) {
+      if (!el) return;
+      if (typeof el.scrollTo === 'function') {
         el.scrollTo({
           top: el.scrollHeight,
           behavior: smooth ? 'smooth' : 'instant',
         });
+      } else {
+        el.scrollTop = el.scrollHeight;
       }
     }, 50);
   }
