@@ -344,9 +344,6 @@ namespace Vivcord.Server.Migrations
                     b.Property<DateTimeOffset?>("EditedAt")
                         .HasColumnType("datetimeoffset");
 
-                    b.Property<string>("Reaction")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<Guid>("SenderId")
                         .HasColumnType("uniqueidentifier");
 
@@ -358,6 +355,29 @@ namespace Vivcord.Server.Migrations
                         .IsDescending(false, true);
 
                     b.ToTable("Messages");
+                });
+
+            modelBuilder.Entity("Vivcord.Server.Models.MessageReaction", b =>
+                {
+                    b.Property<long>("MessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Reaction")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("MessageId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("MessageReactions");
                 });
 
             modelBuilder.Entity("Vivcord.Server.Models.RefreshToken", b =>
@@ -483,6 +503,25 @@ namespace Vivcord.Server.Migrations
                     b.Navigation("Sender");
                 });
 
+            modelBuilder.Entity("Vivcord.Server.Models.MessageReaction", b =>
+                {
+                    b.HasOne("Vivcord.Server.Models.Message", "Message")
+                        .WithMany("Reactions")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Vivcord.Server.Models.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Message");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Vivcord.Server.Models.RefreshToken", b =>
                 {
                     b.HasOne("Vivcord.Server.Models.AppUser", "User")
@@ -504,6 +543,11 @@ namespace Vivcord.Server.Migrations
                     b.Navigation("Members");
 
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("Vivcord.Server.Models.Message", b =>
+                {
+                    b.Navigation("Reactions");
                 });
 #pragma warning restore 612, 618
         }

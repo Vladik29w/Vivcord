@@ -13,6 +13,7 @@ public class MainDbContext(DbContextOptions<MainDbContext> options)
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -78,6 +79,26 @@ public class MainDbContext(DbContextOptions<MainDbContext> options)
             entity.HasOne(m => m.Sender)
                 .WithMany()
                 .HasForeignKey(m => m.SenderId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // MessageReaction
+        builder.Entity<MessageReaction>(entity =>
+        {
+            entity.HasKey(r => new { r.MessageId, r.UserId });
+
+            entity.Property(r => r.Reaction)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.HasOne(r => r.Message)
+                .WithMany(m => m.Reactions)
+                .HasForeignKey(r => r.MessageId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
