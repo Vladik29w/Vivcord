@@ -15,29 +15,25 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, switchMap, tap, of } from 'rxjs';
 import { Router } from '@angular/router';
-import { PickerComponent } from '@ctrl/ngx-emoji-mart';
-import { EmojiEvent } from '@ctrl/ngx-emoji-mart/ngx-emoji';
 import { PrivateHubService } from '../service/private-hub.service';
 import { AccountService } from '@account/service/account.service';
 import { MessageDTO } from '../../shared/messaging/dto/message.dto';
+import { MessageReactionEvent } from '../../shared/messaging/service/messaging.service';
+import { MessageReactionsService } from '../../shared/messaging/reactions/service/message-reactions.service';
+import { MessageReactionsComponent } from '../../shared/messaging/reactions/component/message-reactions';
 import { VoiceCallApiService } from '../../voice-chat/service/voice-call-api.service';
 import { LiveKitService } from '../../voice-chat/service/live-kit.service';
 import { ToastService } from '../../shared/toast/service/toast.service';
-import { ThemeService } from '../../shared/services/theme.service';
 import { environment } from '../../../environments/environment';
 import { KlipyComponent } from '../../shared/messaging/klipy/component/klipy';
 
 @Component({
   selector: 'app-private-hub',
   standalone: true,
-  imports: [KlipyComponent, PickerComponent],
+  imports: [KlipyComponent, MessageReactionsComponent],
   templateUrl: './private-hub.html',
   styleUrl: './private-hub.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: {
-    '(window:keydown.escape)': 'closeReactionPicker()',
-    '(document:click)': 'onDocumentClick($event)',
-  },
 })
 export class PrivateHubComponent implements OnInit {
   @ViewChild('messagesViewport') private messagesViewport?: ElementRef<HTMLElement>;
@@ -45,9 +41,9 @@ export class PrivateHubComponent implements OnInit {
 
   private readonly router = inject(Router);
   private readonly chatService = inject(PrivateHubService);
+  public readonly reactionsService = inject(MessageReactionsService);
   private readonly accountService = inject(AccountService);
   private readonly toastService = inject(ToastService);
-  private readonly themeService = inject(ThemeService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly voiceCallApi = inject(VoiceCallApiService);
   public readonly livekitService = inject(LiveKitService);
@@ -57,7 +53,6 @@ export class PrivateHubComponent implements OnInit {
   public readonly isStartingCall = signal(false);
   public readonly isCallActive = computed(() => this.livekitService.isConnected());
   public readonly senderId = computed(() => this.accountService.currentUser()?.id);
-  public readonly isDarkMode = computed(() => this.themeService.theme() === 'dark');
 
   public readonly currentUserNickname = computed(() => {
     const user = this.accountService.currentUser();
@@ -77,12 +72,21 @@ export class PrivateHubComponent implements OnInit {
   public readonly isUploading = signal(false);
   public readonly showGifPicker = signal(false);
 
-  public readonly activeReactionMessageId = signal<string | null>(null);
-  public readonly reactionPickerPosition = signal<{ top: number; left: number } | null>(null);
-  public readonly pendingReactionIds = signal<ReadonlySet<string>>(new Set());
-
   private lastMessageCount = 0;
   private lastConversationId: string | null = null;
+
+  public readonly reactionUserNames = computed<ReadonlyMap<string, string>>(() => {
+    const map = new Map<string, string>();
+    const myId = this.senderId();
+    if (myId) {
+      map.set(myId.toLowerCase(), this.currentUserNickname());
+    }
+    const partnerId = this.targetUserId();
+    if (partnerId) {
+      map.set(partnerId.toLowerCase(), this.targetDisplayName() || this.currentUsername() || 'User');
+    }
+    return map;
+  });
 
   public readonly myProfilePictureUrl = computed(
     () => this.accountService.currentUser()?.profilePictureUrl ?? null
@@ -114,7 +118,7 @@ export class PrivateHubComponent implements OnInit {
       if (!username) return;
 
       untracked(() => {
-        this.closeReactionPicker();
+        this.reactionsService.closePicker();
         localStorage.setItem('lastChat', username);
         this.conversationId.set(null);
 
@@ -244,174 +248,15 @@ export class PrivateHubComponent implements OnInit {
     return !!current && msgSenderId.toLowerCase() === current.toLowerCase();
   }
 
-  public canReactToMessage(msg: MessageDTO): boolean {
-    const convId = msg.conversationId || this.conversationId();
-    return (
-      !this.isMyMessage(msg.senderId) &&
-      msg.status === 'sent' &&
-      /^\d+$/.test(msg.id) &&
-      !!convId &&
-      /^\d+$/.test(convId)
-    );
-  }
-
-  public isReactionPending(messageId: string): boolean {
-    return this.pendingReactionIds().has(messageId);
-  }
-
-  public openReactionPicker(msg: MessageDTO, event: MouseEvent): void {
-    event.stopPropagation();
-
-    if (!this.canReactToMessage(msg) || this.isReactionPending(msg.id)) {
-      return;
-    }
-
-    if (this.activeReactionMessageId() === msg.id) {
-      this.closeReactionPicker();
-      return;
-    }
-
-    const trigger = event.currentTarget as HTMLElement | null;
-    if (!trigger) return;
-
-    const rect = trigger.getBoundingClientRect();
-    const pickerWidth = 310;
-    const pickerHeight = 370;
-    const gap = 8;
-    const margin = 12;
-
-    let left = rect.right + gap;
-    if (left + pickerWidth > window.innerWidth - margin) {
-      left = Math.max(margin, rect.left - pickerWidth - gap);
-    }
-    if (left + pickerWidth > window.innerWidth - margin) {
-      left = Math.max(margin, window.innerWidth - pickerWidth - margin);
-    }
-
-    let top = rect.top - 16;
-    if (top + pickerHeight > window.innerHeight - margin) {
-      top = Math.max(margin, window.innerHeight - pickerHeight - margin);
-    }
-    if (top < margin) {
-      top = margin;
-    }
-
-    this.activeReactionMessageId.set(msg.id);
-    this.reactionPickerPosition.set({ top, left });
-  }
-
-  public closeReactionPicker(): void {
-    if (this.activeReactionMessageId() !== null) {
-      this.activeReactionMessageId.set(null);
-      this.reactionPickerPosition.set(null);
-    }
-  }
-
-  public onDocumentClick(event: MouseEvent): void {
-    if (!this.activeReactionMessageId()) return;
-    const target = event.target as HTMLElement | null;
-    if (!target?.closest('.reaction-picker-popover, .btn-add-reaction')) {
-      this.closeReactionPicker();
-    }
-  }
-
-  public onEmojiSelected(event: EmojiEvent): void {
-    const emoji = event.emoji?.native;
-    const messageId = this.activeReactionMessageId();
-    this.closeReactionPicker();
-
-    if (!emoji || !messageId) return;
-
-    const msg = this.messages().find(m => m.id === messageId);
-    if (!msg || !this.canReactToMessage(msg)) return;
-
-    if (msg.reaction === emoji) {
-      this.removeReaction(msg);
-      return;
-    }
-
-    this.setReaction(msg, emoji);
-  }
-
-  public setReaction(msg: MessageDTO, reaction: string): void {
-    const convId = msg.conversationId || this.conversationId();
-    if (!convId || !this.canReactToMessage(msg) || this.isReactionPending(msg.id)) return;
-
-    const previousReaction = msg.reaction ?? null;
-    this.setReactionPending(msg.id, true);
-    this.updateMessageReaction(msg.id, reaction);
-
-    this.chatService
-      .reactToMessage(convId, msg.id, reaction)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: () => {
-          this.setReactionPending(msg.id, false);
-        },
-        error: err => {
-          console.error('[PrivateHubComponent] Failed to add reaction:', err);
-          this.updateMessageReaction(msg.id, previousReaction);
-          this.setReactionPending(msg.id, false);
-          this.toastService.show({
-            title: 'Reaction failed',
-            message: 'Could not add reaction to the message.',
-            type: 'error',
-          });
-        },
-      });
-  }
-
-  public removeReaction(msg: MessageDTO): void {
-    const convId = msg.conversationId || this.conversationId();
-    if (!convId || !this.canReactToMessage(msg) || !msg.reaction || this.isReactionPending(msg.id)) return;
-
-    const previousReaction = msg.reaction;
-    this.setReactionPending(msg.id, true);
-    this.updateMessageReaction(msg.id, null);
-
-    this.chatService
-      .removeReactionFromMessage(convId, msg.id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: () => {
-          this.setReactionPending(msg.id, false);
-        },
-        error: err => {
-          console.error('[PrivateHubComponent] Failed to remove reaction:', err);
-          this.updateMessageReaction(msg.id, previousReaction);
-          this.setReactionPending(msg.id, false);
-          this.toastService.show({
-            title: 'Reaction failed',
-            message: 'Could not remove reaction from the message.',
-            type: 'error',
-          });
-        },
-      });
-  }
-
-  private updateMessageReaction(messageId: string, reaction: string | null): void {
-    this.messages.update(msgs =>
-      msgs.map(m => (m.id === messageId ? { ...m, reaction } : m))
-    );
-  }
-
-  private setReactionPending(messageId: string, pending: boolean): void {
-    this.pendingReactionIds.update(current => {
-      const next = new Set(current);
-      if (pending) {
-        next.add(messageId);
-      } else {
-        next.delete(messageId);
-      }
-      return next;
-    });
+  public onReactionEvent(event: MessageReactionEvent): void {
+    this.messages.update(msgs => this.reactionsService.applyReactionEvent(msgs, event));
   }
 
   private subscribeToReactionUpdates(): void {
-    this.chatService.reactionUpdated$
+    this.reactionsService.reactionUpdated$
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(({ messageId, reaction }) => {
-        this.updateMessageReaction(messageId, reaction);
+      .subscribe(event => {
+        this.onReactionEvent(event);
       });
   }
 

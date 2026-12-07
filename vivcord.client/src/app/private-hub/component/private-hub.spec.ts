@@ -4,17 +4,16 @@ import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { PrivateHubComponent } from './private-hub';
-import { PrivateHubService } from '../service/private-hub.service';
 import { AccountService } from '@account/service/account.service';
+import { MessageReactionsService } from '../../shared/messaging/reactions/service/message-reactions.service';
 import { environment } from '../../../environments/environment';
-import { MessageDTO } from '../../shared/messaging/dto/message.dto';
 
 describe('PrivateHubComponent', () => {
   let component: PrivateHubComponent;
   let fixture: ComponentFixture<PrivateHubComponent>;
   let httpMock: HttpTestingController;
   let accountService: AccountService;
-  let privateHubService: PrivateHubService;
+  let reactionsService: MessageReactionsService;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -31,7 +30,8 @@ describe('PrivateHubComponent', () => {
     component = fixture.componentInstance;
     httpMock = TestBed.inject(HttpTestingController);
     accountService = TestBed.inject(AccountService);
-    privateHubService = TestBed.inject(PrivateHubService);
+    reactionsService = TestBed.inject(MessageReactionsService);
+    reactionsService.closePicker();
     accountService.currentUser.set({
       id: 'user-me',
       email: 'me@example.com',
@@ -43,6 +43,7 @@ describe('PrivateHubComponent', () => {
   });
 
   afterEach(() => {
+    reactionsService.closePicker();
     httpMock.verify();
   });
 
@@ -56,32 +57,25 @@ describe('PrivateHubComponent', () => {
     expect(component.messageText()).toBe('Hello direct message');
   });
 
-  it('should only allow reactions on sent messages from the other user', () => {
-    const partnerMessage: MessageDTO = {
-      id: '123456',
-      conversationId: '100',
-      senderId: 'user-other',
-      text: 'Hi!',
-      status: 'sent',
-    };
-    const myMessage: MessageDTO = {
-      id: '123457',
-      conversationId: '100',
-      senderId: 'user-me',
-      text: 'Hey!',
-      status: 'sent',
-    };
-    const pendingPartnerMessage: MessageDTO = {
-      id: 'temp-uuid',
-      conversationId: '100',
-      senderId: 'user-other',
-      text: 'Wait',
-      status: 'sending',
-    };
-
-    expect(component.canReactToMessage(partnerMessage)).toBe(true);
-    expect(component.canReactToMessage(myMessage)).toBe(false);
-    expect(component.canReactToMessage(pendingPartnerMessage)).toBe(false);
+  it('should allow reacting to both own and partner sent messages', () => {
+    expect(
+      reactionsService.canReactToMessage(
+        { id: '123456', conversationId: '100', senderId: 'user-other', text: 'Hi!', status: 'sent' },
+        '100'
+      )
+    ).toBe(true);
+    expect(
+      reactionsService.canReactToMessage(
+        { id: '123457', conversationId: '100', senderId: 'user-me', text: 'Hey!', status: 'sent' },
+        '100'
+      )
+    ).toBe(true);
+    expect(
+      reactionsService.canReactToMessage(
+        { id: 'temp-uuid', conversationId: '100', senderId: 'user-other', text: 'Wait', status: 'sending' },
+        '100'
+      )
+    ).toBe(false);
   });
 
   it('should open emoji-mart picker when clicking reaction button', async () => {
@@ -93,7 +87,7 @@ describe('PrivateHubComponent', () => {
         senderId: 'user-other',
         text: 'Hello there',
         status: 'sent',
-        reaction: null,
+        reactions: [],
       },
     ]);
     await fixture.whenStable();
@@ -106,8 +100,8 @@ describe('PrivateHubComponent', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
     await fixture.whenStable();
 
-    expect(component.activeReactionMessageId()).toBe('123456789');
-    expect(component.reactionPickerPosition()).toBeTruthy();
+    expect(reactionsService.activePickerMessageId()).toBe('123456789');
+    expect(reactionsService.pickerPosition()).toBeTruthy();
 
     const popover = fixture.nativeElement.querySelector('.reaction-picker-popover') as HTMLElement | null;
     expect(popover).toBeTruthy();
@@ -116,28 +110,41 @@ describe('PrivateHubComponent', () => {
     expect(emojiMart!.querySelectorAll('.emoji-mart-emoji').length).toBeGreaterThan(0);
   });
 
-  it('should add and remove a reaction on a partner message', () => {
-    const partnerMessage: MessageDTO = {
-      id: '987654321',
-      conversationId: '100',
-      senderId: 'user-other',
-      text: 'Nice!',
-      status: 'sent',
-      reaction: null,
-    };
-    component.messages.set([partnerMessage]);
+  it('should add and remove own reaction by clicking badge and sync via API', async () => {
+    component.targetUserId.set('user-other');
+    component.messages.set([
+      {
+        id: '987654321',
+        conversationId: '100',
+        senderId: 'user-other',
+        text: 'Nice!',
+        status: 'sent',
+        reactions: [{ userId: 'user-other', reaction: '👍' }],
+      },
+    ]);
+    await fixture.whenStable();
 
-    component.setReaction(partnerMessage, '👍');
-    expect(component.messages()[0].reaction).toBe('👍');
+    // Clicking partner's 👍 adds current user's 👍 (count becomes 2)
+    const badge = fixture.nativeElement.querySelector('.reaction-badge') as HTMLButtonElement | null;
+    expect(badge).toBeTruthy();
+    badge!.click();
+    await fixture.whenStable();
 
+    expect(component.messages()[0].reactions?.length).toBe(2);
     const postReq = httpMock.expectOne(`${environment.apiUrl}/MessageReacting/100/987654321/reaction`);
     expect(postReq.request.method).toBe('POST');
     expect(postReq.request.body).toEqual({ reaction: '👍' });
     expect(postReq.request.withCredentials).toBe(true);
     postReq.flush(null);
+    await fixture.whenStable();
 
-    component.removeReaction(component.messages()[0]);
-    expect(component.messages()[0].reaction).toBeNull();
+    // Clicking again removes only current user's 👍, leaving partner's reaction intact
+    const updatedBadge = fixture.nativeElement.querySelector('.reaction-badge') as HTMLButtonElement | null;
+    updatedBadge!.click();
+    await fixture.whenStable();
+
+    expect(component.messages()[0].reactions?.length).toBe(1);
+    expect(component.messages()[0].reactions?.[0].userId).toBe('user-other');
 
     const deleteReq = httpMock.expectOne(`${environment.apiUrl}/MessageReacting/100/987654321/reaction`);
     expect(deleteReq.request.method).toBe('DELETE');
@@ -145,7 +152,7 @@ describe('PrivateHubComponent', () => {
     deleteReq.flush(null);
   });
 
-  it('should update and remove message reaction from SignalR reaction events', () => {
+  it('should update, replace, and remove reactions from SignalR reaction events', () => {
     component.messages.set([
       {
         id: '987654321',
@@ -153,50 +160,60 @@ describe('PrivateHubComponent', () => {
         senderId: 'user-me',
         text: 'My message',
         status: 'sent',
-        reaction: null,
+        reactions: [],
       },
     ]);
 
-    privateHubService.reactionUpdated$.next({ messageId: '987654321', reaction: '🔥' });
-    expect(component.messages()[0].reaction).toBe('🔥');
+    reactionsService.reactionUpdated$.next({
+      messageId: '987654321',
+      userId: 'user-other',
+      reaction: '🔥',
+    });
+    expect(component.messages()[0].reactions).toEqual([
+      expect.objectContaining({ userId: 'user-other', reaction: '🔥' }),
+    ]);
 
-    privateHubService.reactionUpdated$.next({ messageId: '987654321', reaction: null });
-    expect(component.messages()[0].reaction).toBeNull();
+    reactionsService.reactionUpdated$.next({
+      messageId: '987654321',
+      userId: 'user-other',
+      reaction: '❤️',
+    });
+    expect(component.messages()[0].reactions).toEqual([
+      expect.objectContaining({ userId: 'user-other', reaction: '❤️' }),
+    ]);
+
+    reactionsService.reactionUpdated$.next({
+      messageId: '987654321',
+      userId: 'user-other',
+      reaction: null,
+    });
+    expect(component.messages()[0].reactions).toEqual([]);
   });
 
-  it('should ignore reaction attempts on own messages', () => {
-    const myMessage: MessageDTO = {
-      id: '111222333',
-      conversationId: '100',
-      senderId: 'user-me',
-      text: 'My message',
-      status: 'sent',
-      reaction: null,
-    };
-    component.messages.set([myMessage]);
+  it('should revert reaction if API request fails', async () => {
+    component.targetUserId.set('user-other');
+    component.messages.set([
+      {
+        id: '555666777',
+        conversationId: '100',
+        senderId: 'user-me',
+        text: 'My own message',
+        status: 'sent',
+        reactions: [{ userId: 'user-other', reaction: '❤️' }],
+      },
+    ]);
+    await fixture.whenStable();
 
-    component.setReaction(myMessage, '🔥');
-    expect(component.messages()[0].reaction).toBeNull();
-    httpMock.expectNone(`${environment.apiUrl}/MessageReacting/100/111222333/reaction`);
-  });
-
-  it('should revert reaction if API request fails', () => {
-    const partnerMessage: MessageDTO = {
-      id: '555666777',
-      conversationId: '100',
-      senderId: 'user-other',
-      text: 'Oops',
-      status: 'sent',
-      reaction: null,
-    };
-    component.messages.set([partnerMessage]);
-
-    component.setReaction(partnerMessage, '❤️');
-    expect(component.messages()[0].reaction).toBe('❤️');
+    const badge = fixture.nativeElement.querySelector('.reaction-badge') as HTMLButtonElement | null;
+    badge!.click();
+    await fixture.whenStable();
+    expect(component.messages()[0].reactions?.length).toBe(2);
 
     const postReq = httpMock.expectOne(`${environment.apiUrl}/MessageReacting/100/555666777/reaction`);
     postReq.flush('Error', { status: 400, statusText: 'Bad Request' });
+    await fixture.whenStable();
 
-    expect(component.messages()[0].reaction).toBeNull();
+    expect(component.messages()[0].reactions?.length).toBe(1);
+    expect(component.messages()[0].reactions?.[0].userId).toBe('user-other');
   });
 });

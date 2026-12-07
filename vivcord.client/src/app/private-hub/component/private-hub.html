@@ -50,9 +50,9 @@
   </header>
 
   <!-- 2. Main Messages Stream -->
-  <main #messagesViewport class="chat-messages-viewport" (scroll)="closeReactionPicker()">
+  <main #messagesViewport class="chat-messages-viewport" (scroll)="reactionsService.closePicker()">
     <div class="chat-messages-container">
-      @for (msg of messages(); track $index) {
+      @for (msg of messages(); track msg.id) {
         <div class="message-group" [class.is-mine]="isMyMessage(msg.senderId)">
           <div class="message-avatar">
             @if (isMyMessage(msg.senderId)) {
@@ -76,7 +76,13 @@
               <span class="message-time">{{ formatMessageTime(msg.timestamp) }}</span>
             </div>
 
-            <div class="message-bubble-row">
+            <app-message-reactions
+              [message]="msg"
+              [conversationId]="conversationId()"
+              [currentUserId]="senderId()"
+              [userNames]="reactionUserNames()"
+              [disabled]="!canSendMessages()"
+              (reactionApplied)="onReactionEvent($event)">
               <div class="message-bubble"
                    [class.bubble-self]="isMyMessage(msg.senderId)"
                    [class.bubble-other]="!isMyMessage(msg.senderId)"
@@ -104,49 +110,7 @@
                   <span class="status-indicator error">Failed to send</span>
                 }
               </div>
-
-              @if (canReactToMessage(msg)) {
-                <div class="message-actions" [class.visible]="activeReactionMessageId() === msg.id">
-                  <button
-                    type="button"
-                    class="btn-add-reaction"
-                    [class.active]="activeReactionMessageId() === msg.id"
-                    [disabled]="isReactionPending(msg.id)"
-                    (click)="openReactionPicker(msg, $event)"
-                    [title]="msg.reaction ? 'Change reaction' : 'Add reaction'"
-                    aria-label="Add reaction">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="9"/>
-                      <path d="M8.5 14.5s1.3 1.75 3.5 1.75 3.5-1.75 3.5-1.75"/>
-                      <line x1="9" y1="9.5" x2="9.01" y2="9.5"/>
-                      <line x1="15" y1="9.5" x2="15.01" y2="9.5"/>
-                    </svg>
-                  </button>
-                </div>
-              }
-            </div>
-
-            @if (msg.reaction) {
-              <div class="message-reactions">
-                @if (canReactToMessage(msg)) {
-                  <button
-                    type="button"
-                    class="reaction-badge interactive"
-                    [class.pending]="isReactionPending(msg.id)"
-                    [disabled]="isReactionPending(msg.id)"
-                    (click)="removeReaction(msg)"
-                    title="Click to remove reaction"
-                    aria-label="Remove reaction">
-                    <span class="reaction-emoji">{{ msg.reaction }}</span>
-                    <span class="reaction-remove-icon" aria-hidden="true">×</span>
-                  </button>
-                } @else {
-                  <span class="reaction-badge" title="Reaction">
-                    <span class="reaction-emoji">{{ msg.reaction }}</span>
-                  </span>
-                }
-              </div>
-            }
+            </app-message-reactions>
           </div>
         </div>
       } @empty {
@@ -158,26 +122,6 @@
       }
     </div>
   </main>
-
-  @if (activeReactionMessageId() && reactionPickerPosition(); as pos) {
-    <div
-      class="reaction-picker-popover"
-      [style.top.px]="pos.top"
-      [style.left.px]="pos.left"
-      (click)="$event.stopPropagation()">
-      <emoji-mart
-        [isNative]="true"
-        [darkMode]="isDarkMode()"
-        [showPreview]="false"
-        [enableSearch]="true"
-        [autoFocus]="true"
-        [perLine]="8"
-        [emojiSize]="22"
-        color="var(--accent-primary)"
-        (emojiSelect)="onEmojiSelected($event)">
-      </emoji-mart>
-    </div>
-  }
 
   <!-- 3. Bottom Input Bar -->
   <footer class="chat-input-bar">
