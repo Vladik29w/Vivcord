@@ -1,3 +1,9 @@
+export interface MessageReactionDTO {
+  userId: string;
+  reaction: string;
+  createdAt?: string | Date;
+}
+
 export interface MessageDTO {
   id: string;
   conversationId?: string;
@@ -6,6 +12,7 @@ export interface MessageDTO {
   senderName?: string;
   senderAvatarUrl?: string | null;
   text: string;
+  reactions?: MessageReactionDTO[];
   reaction?: string | null;
   status: MessageStatus;
   attachmentUrl?: string;

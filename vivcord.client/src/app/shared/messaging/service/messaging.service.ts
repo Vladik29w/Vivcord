@@ -13,6 +13,12 @@ export interface UserStatusEvent {
   isOnline: boolean;
 }
 
+export interface MessageReactionEvent {
+  messageId: string;
+  userId: string;
+  reaction: string | null;
+}
+
 export abstract class MessagingService {
   protected readonly _http = inject(HttpClient);
   protected readonly _apiUrl = environment.apiUrl;
@@ -21,6 +27,7 @@ export abstract class MessagingService {
   private static _sharedHubConnection?: HubConnection;
   private static _connectPromise?: Promise<void>;
   private static readonly _sharedMessageReceived$ = new Subject<MessageDTO>();
+  private static readonly _sharedReactionUpdated$ = new Subject<MessageReactionEvent>();
   private static readonly _sharedUserStatusChanged$ = new Subject<UserStatusEvent>();
   private static readonly _sharedFriendsUpdated$ = new Subject<void>();
   private static readonly _sharedGroupsUpdated$ = new Subject<string | undefined>();
@@ -31,6 +38,10 @@ export abstract class MessagingService {
 
   public get messageReceived$(): Subject<MessageDTO> {
     return MessagingService._sharedMessageReceived$;
+  }
+
+  public get reactionUpdated$(): Subject<MessageReactionEvent> {
+    return MessagingService._sharedReactionUpdated$;
   }
 
   public get userStatusChanged$(): Subject<UserStatusEvent> {
@@ -87,6 +98,7 @@ export abstract class MessagingService {
           senderName,
           senderAvatarUrl,
           text,
+          reactions: [],
           attachmentUrl,
           attachmentType,
           createdAt: dateObj,
@@ -108,6 +120,25 @@ export abstract class MessagingService {
       MessagingService._sharedGroupsUpdated$.next(
         conversationId != null ? String(conversationId) : undefined
       );
+    });
+
+    connection.on(
+      'ReceiveReaction',
+      (messageId: string | number, reaction: string, userId?: string) => {
+        MessagingService._sharedReactionUpdated$.next({
+          messageId: String(messageId),
+          userId: userId ? String(userId) : '',
+          reaction,
+        });
+      }
+    );
+
+    connection.on('RemoveReaction', (messageId: string | number, userId?: string) => {
+      MessagingService._sharedReactionUpdated$.next({
+        messageId: String(messageId),
+        userId: userId ? String(userId) : '',
+        reaction: null,
+      });
     });
 
     connection.onclose(async err => {
@@ -168,7 +199,9 @@ export abstract class MessagingService {
     attachmentType?: 'image' | 'video'
   ): Promise<string> {
     try {
-      const res = await this.invokeHub<string | number | HubResult<string | number>>('SendMessage', {
+      const res = await this.invokeHub<
+        string | number | { id?: string | number } | HubResult<string | number | { id?: string | number }>
+      >('SendMessage', {
         conversationId: String(conversationId),
         text,
         attachmentUrl: blobName ?? null,
@@ -176,10 +209,14 @@ export abstract class MessagingService {
       });
 
       if (typeof res === 'object' && res !== null) {
-        if (res.isError) {
+        if ('isError' in res && res.isError) {
           throw new Error(res.firstError?.description || 'Failed to send message');
         }
-        return res.value != null ? String(res.value) : '';
+        const value = 'value' in res ? res.value : res;
+        if (typeof value === 'object' && value !== null && 'id' in value && value.id != null) {
+          return String(value.id);
+        }
+        return value != null ? String(value) : '';
       }
 
       return String(res ?? '');
@@ -245,11 +282,20 @@ export abstract class MessagingService {
                 : undefined;
           const dateVal = m.sentAt ?? m.createdAt ?? m.timestamp;
           const parsedDate = dateVal ? new Date(dateVal) : new Date();
+          const normalizedReactions = Array.isArray(m.reactions)
+            ? m.reactions.map(r => ({
+                userId: String(r.userId),
+                reaction: r.reaction,
+                createdAt: r.createdAt,
+              }))
+            : [];
           return {
             ...m,
             id: String(m.id),
             conversationId: convId,
             groupId: convId,
+            reactions: normalizedReactions,
+            reaction: normalizedReactions[0]?.reaction ?? m.reaction ?? null,
             status: 'sent' as const,
             timestamp: parsedDate,
             createdAt: parsedDate,

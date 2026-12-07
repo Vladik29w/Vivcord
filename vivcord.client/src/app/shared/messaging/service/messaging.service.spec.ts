@@ -61,4 +61,16 @@ describe('MessagingService', () => {
       },
     ]);
   });
+
+  it('sendMessage should extract message id when hub returns ErrorOr<MessageSendResult>', async () => {
+    const invokeSpy = vi.spyOn(service as any, 'invokeHub').mockResolvedValue({
+      isError: false,
+      value: { id: '731234567890123456', sasAttachmentUrl: null },
+    });
+
+    const returnedId = await service.sendMessage('200', 'Hello!');
+
+    expect(invokeSpy).toHaveBeenCalled();
+    expect(returnedId).toBe('731234567890123456');
+  });
 });

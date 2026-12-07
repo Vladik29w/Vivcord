@@ -1,0 +1,78 @@
+<div class="message-bubble-row">
+  <ng-content />
+
+  @if (canReact()) {
+    <div class="message-actions" [class.visible]="isPickerOpen()">
+      <button
+        type="button"
+        class="btn-add-reaction"
+        [class.active]="isPickerOpen()"
+        [disabled]="isPending()"
+        [attr.aria-expanded]="isPickerOpen()"
+        aria-haspopup="dialog"
+        (click)="openPicker($event)"
+        [title]="myReaction() ? 'Change reaction' : 'Add reaction'"
+        aria-label="Add reaction">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M8.5 14.5s1.3 1.75 3.5 1.75 3.5-1.75 3.5-1.75"/>
+          <line x1="9" y1="9.5" x2="9.01" y2="9.5"/>
+          <line x1="15" y1="9.5" x2="15.01" y2="9.5"/>
+        </svg>
+      </button>
+    </div>
+  }
+</div>
+
+@if (groupedReactions().length > 0) {
+  <div class="message-reactions" role="group" aria-label="Message reactions">
+    @for (group of groupedReactions(); track group.emoji) {
+      @if (canReact()) {
+        <button
+          type="button"
+          class="reaction-badge interactive"
+          [class.is-mine]="group.reactedByMe"
+          [class.pending]="isPending()"
+          [disabled]="isPending()"
+          [attr.aria-pressed]="group.reactedByMe"
+          (click)="onBadgeClick(group)"
+          [title]="group.tooltip"
+          [attr.aria-label]="group.emoji + (group.count > 1 ? ' ' + group.count : '') + (group.reactedByMe ? ', remove your reaction' : ', add reaction')">
+          <span class="reaction-emoji" aria-hidden="true">{{ group.emoji }}</span>
+          @if (group.count > 1) {
+            <span class="reaction-count">{{ group.count }}</span>
+          }
+        </button>
+      } @else {
+        <span class="reaction-badge" [class.is-mine]="group.reactedByMe" [title]="group.tooltip">
+          <span class="reaction-emoji" aria-hidden="true">{{ group.emoji }}</span>
+          @if (group.count > 1) {
+            <span class="reaction-count">{{ group.count }}</span>
+          }
+        </span>
+      }
+    }
+  </div>
+}
+
+@if (isPickerOpen() && pickerPosition(); as pos) {
+  <div
+    class="reaction-picker-popover"
+    role="dialog"
+    aria-label="Emoji picker"
+    [style.top.px]="pos.top"
+    [style.left.px]="pos.left"
+    (click)="$event.stopPropagation()">
+    <emoji-mart
+      [isNative]="true"
+      [darkMode]="isDarkMode()"
+      [showPreview]="false"
+      [enableSearch]="true"
+      [autoFocus]="true"
+      [perLine]="8"
+      [emojiSize]="22"
+      color="var(--accent-primary)"
+      (emojiSelect)="onEmojiSelected($event)">
+    </emoji-mart>
+  </div>
+}
