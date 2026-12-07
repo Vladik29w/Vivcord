@@ -64,10 +64,23 @@ namespace Vivcord.Server.Models
         public AppUser Sender { get; set; } = null!;
 
         public string Content { get; set; } = string.Empty;
-        public string? Reaction { get; set; }
         public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
         public DateTimeOffset? EditedAt { get; set; }
         public string? AttachmentUrl { get; set; }
         public string? AttachmentType { get; set; } // "image" | "video"
+
+        public ICollection<MessageReaction> Reactions { get; set; } = [];
+    }
+
+    public class MessageReaction
+    {
+        public long MessageId { get; set; }
+        public Message Message { get; set; } = null!;
+
+        public Guid UserId { get; set; }
+        public AppUser User { get; set; } = null!;
+
+        public string Reaction { get; set; } = string.Empty;
+        public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     }
 }
