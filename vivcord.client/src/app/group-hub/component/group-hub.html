@@ -60,9 +60,9 @@
   </header>
 
   <!-- 2. Main Messages Stream -->
-  <main #messagesViewport class="chat-messages-viewport">
+  <main #messagesViewport class="chat-messages-viewport" (scroll)="reactionsService.closePicker()">
     <div class="chat-messages-container">
-      @for (msg of messages(); track $index) {
+      @for (msg of messages(); track msg.id) {
         <div class="message-group" [class.is-mine]="isMyMessage(msg.senderId)">
           <div class="message-avatar">
             @if (getSenderAvatarUrl(msg.senderId, msg.senderAvatarUrl)) {
@@ -78,33 +78,40 @@
               <span class="message-time">{{ formatMessageTime(msg.timestamp) }}</span>
             </div>
 
-            <div class="message-bubble"
-                 [class.bubble-self]="isMyMessage(msg.senderId)"
-                 [class.bubble-other]="!isMyMessage(msg.senderId)"
-                 [class.only-attachment]="!msg.text && msg.attachmentUrl">
-              @if (msg.text) {
-                <p class="message-text">{{ msg.text }}</p>
-              }
+            <app-message-reactions
+              [message]="msg"
+              [conversationId]="groupId()"
+              [currentUserId]="senderId()"
+              [userNames]="reactionUserNames()"
+              (reactionApplied)="onReactionEvent($event)">
+              <div class="message-bubble"
+                   [class.bubble-self]="isMyMessage(msg.senderId)"
+                   [class.bubble-other]="!isMyMessage(msg.senderId)"
+                   [class.only-attachment]="!msg.text && msg.attachmentUrl">
+                @if (msg.text) {
+                  <p class="message-text">{{ msg.text }}</p>
+                }
 
-              @if (msg.attachmentType === 'image' && msg.attachmentUrl) {
-                <div class="attachment-wrapper image-attachment">
-                  <img [src]="msg.attachmentUrl" alt="Attachment" loading="lazy" />
-                </div>
-              }
+                @if (msg.attachmentType === 'image' && msg.attachmentUrl) {
+                  <div class="attachment-wrapper image-attachment">
+                    <img [src]="msg.attachmentUrl" alt="Attachment" loading="lazy" />
+                  </div>
+                }
 
-              @if (msg.attachmentType === 'video' && msg.attachmentUrl) {
-                <div class="attachment-wrapper video-attachment">
-                  <video [src]="msg.attachmentUrl" controls preload="metadata"></video>
-                </div>
-              }
+                @if (msg.attachmentType === 'video' && msg.attachmentUrl) {
+                  <div class="attachment-wrapper video-attachment">
+                    <video [src]="msg.attachmentUrl" controls preload="metadata"></video>
+                  </div>
+                }
 
-              @if (msg.status === 'sending') {
-                <span class="status-indicator sending">Sending...</span>
-              }
-              @if (msg.status === 'error') {
-                <span class="status-indicator error">Failed to send</span>
-              }
-            </div>
+                @if (msg.status === 'sending') {
+                  <span class="status-indicator sending">Sending...</span>
+                }
+                @if (msg.status === 'error') {
+                  <span class="status-indicator error">Failed to send</span>
+                }
+              </div>
+            </app-message-reactions>
           </div>
         </div>
       } @empty {

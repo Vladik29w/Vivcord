@@ -9,6 +9,7 @@ import {
   ChangeDetectionStrategy,
   input,
   effect,
+  untracked,
   ViewChild,
   ElementRef,
 } from '@angular/core';
@@ -18,6 +19,9 @@ import { GroupHubService } from '../service/group-hub.service';
 import { GroupManagementService } from '../service/group-management.service';
 import { AccountService } from '@account/service/account.service';
 import { MessageDTO } from '../../shared/messaging/dto/message.dto';
+import { MessageReactionEvent } from '../../shared/messaging/service/messaging.service';
+import { MessageReactionsService } from '../../shared/messaging/reactions/service/message-reactions.service';
+import { MessageReactionsComponent } from '../../shared/messaging/reactions/component/message-reactions';
 import { ConversationMemberDTO, GroupChatDTO } from '../dto/conversation.dto';
 import { VoiceCallApiService } from '../../voice-chat/service/voice-call-api.service';
 import { LiveKitService } from '../../voice-chat/service/live-kit.service';
@@ -28,7 +32,7 @@ import { ToastService } from '../../shared/toast/service/toast.service';
 @Component({
   selector: 'app-group-hub',
   standalone: true,
-  imports: [KlipyComponent],
+  imports: [KlipyComponent, MessageReactionsComponent],
   templateUrl: './group-hub.html',
   styleUrl: './group-hub.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -43,6 +47,7 @@ export class GroupHubComponent implements OnInit, OnDestroy {
 
   private readonly router = inject(Router);
   private readonly groupService = inject(GroupHubService);
+  public readonly reactionsService = inject(MessageReactionsService);
   private readonly groupManagement = inject(GroupManagementService);
   private readonly accountService = inject(AccountService);
   private readonly toastService = inject(ToastService);
@@ -131,45 +136,69 @@ export class GroupHubComponent implements OnInit, OnDestroy {
     this.members().filter(m => m.status === 'Joined').length
   );
 
+  public readonly reactionUserNames = computed<ReadonlyMap<string, string>>(() => {
+    const map = new Map<string, string>();
+    for (const [id, member] of this.membersMap().entries()) {
+      map.set(id, member.displayName || member.userName || 'User');
+    }
+    const myId = this.senderId();
+    if (myId) {
+      map.set(myId.toLowerCase(), this.currentUserNickname());
+    }
+    return map;
+  });
+
+  private lastMessageCount = 0;
+  private lastGroupId: string | null = null;
+
   constructor() {
     effect(() => {
-      this.messages();
-      this.scrollToBottom();
+      const msgs = this.messages();
+      const gId = this.groupId();
+      if (gId !== this.lastGroupId || msgs.length !== this.lastMessageCount) {
+        this.lastGroupId = gId;
+        this.lastMessageCount = msgs.length;
+        this.scrollToBottom();
+      }
     });
 
     effect(() => {
       const id = this.groupId();
       if (!id) return;
 
-      this.groupService.joinGroup(id);
+      untracked(() => {
+        this.reactionsService.closePicker();
+        this.groupService.joinGroup(id);
 
-      this.groupService
-        .loadGroupHistory(id)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: history => {
-            this.messages.set(history);
-            this.scrollToBottom();
-          },
-          error: err => console.error('[GroupHubComponent] Failed to load history:', err),
-        });
+        this.groupService
+          .loadGroupHistory(id)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe({
+            next: history => {
+              this.messages.set(history);
+              this.scrollToBottom();
+            },
+            error: err => console.error('[GroupHubComponent] Failed to load history:', err),
+          });
 
-      this.groupManagement
-        .getGroup(id)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: group => this.groupInfo.set(group),
-          error: err => {
-            console.error('[GroupHubComponent] Failed to load group info:', err);
-            this.router.navigate(['/']);
-          },
-        });
+        this.groupManagement
+          .getGroup(id)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe({
+            next: group => this.groupInfo.set(group),
+            error: err => {
+              console.error('[GroupHubComponent] Failed to load group info:', err);
+              this.router.navigate(['/']);
+            },
+          });
+      });
     });
   }
 
   ngOnInit(): void {
     this.groupService.connectToHub();
     this.subscribeToIncomingMessages();
+    this.subscribeToReactionUpdates();
 
     this.groupService.groupsUpdated$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -225,6 +254,18 @@ export class GroupHubComponent implements OnInit, OnDestroy {
   public isMyMessage(msgSenderId: string): boolean {
     const current = this.senderId();
     return !!current && msgSenderId.toLowerCase() === current.toLowerCase();
+  }
+
+  public onReactionEvent(event: MessageReactionEvent): void {
+    this.messages.update(msgs => this.reactionsService.applyReactionEvent(msgs, event));
+  }
+
+  private subscribeToReactionUpdates(): void {
+    this.reactionsService.reactionUpdated$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(event => {
+        this.onReactionEvent(event);
+      });
   }
 
   public formatMessageTime(timestamp?: string | Date): string {
