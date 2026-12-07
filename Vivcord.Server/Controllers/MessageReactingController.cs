@@ -14,17 +14,32 @@ public class MessageReactingController(IMessageReactingService messageReactingSe
     [HttpPost("{conversationId:long}/{messageId:long}/reaction")]
     public async Task<IActionResult> ReactToMessage(long conversationId, long messageId, [FromBody] ReactToMessageRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.Reaction))
-            return Problem(Error.Validation("Invalid reaction", "Reaction is required."));
+        if (CurrentUserId is null)
+            return Unauthorized();
 
-        var result = await messageReactingService.ReactToMessage(conversationId, messageId, request.Reaction);
+        if (string.IsNullOrWhiteSpace(request.Reaction))
+            return Problem(Error.Validation("Reaction.Invalid", "Reaction is required."));
+
+        var result = await messageReactingService.ReactToMessage(
+            conversationId,
+            messageId,
+            CurrentUserId.Value,
+            request.Reaction,
+            HttpContext.RequestAborted);
         return result.Match(_ => Ok(), Problem);
     }
 
     [HttpDelete("{conversationId:long}/{messageId:long}/reaction")]
     public async Task<IActionResult> RemoveReactionFromMessage(long conversationId, long messageId)
     {
-        var result = await messageReactingService.RemoveReactionFromMessage(conversationId, messageId);
+        if (CurrentUserId is null)
+            return Unauthorized();
+
+        var result = await messageReactingService.RemoveReactionFromMessage(
+            conversationId,
+            messageId,
+            CurrentUserId.Value,
+            HttpContext.RequestAborted);
         return result.Match(_ => Ok(), Problem);
     }
 }

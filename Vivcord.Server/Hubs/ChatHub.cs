@@ -101,7 +101,16 @@ public class ChatHub(
 
     public async Task<ErrorOr<Success>> ReactToMessage(long conversationId, long messageId, string reaction)
     {
-        var result = await messageReactingService.ReactToMessage(conversationId, messageId, reaction);
+        var userId = Context.User.GetUserId();
+        if (userId is null)
+            return Error.Unauthorized(description: "Unauthorized");
+
+        var result = await messageReactingService.ReactToMessage(
+            conversationId,
+            messageId,
+            userId.Value,
+            reaction,
+            Context.ConnectionAborted);
         if (result.IsError)
             return result.Errors;
 
@@ -109,6 +118,7 @@ public class ChatHub(
             "ReceiveReaction",
             messageId.ToString(),
             reaction,
+            userId.Value.ToString(),
             Context.ConnectionAborted);
 
         return Result.Success;
@@ -116,13 +126,22 @@ public class ChatHub(
 
     public async Task<ErrorOr<Success>> RemoveReactionFromMessage(long conversationId, long messageId)
     {
-        var result = await messageReactingService.RemoveReactionFromMessage(conversationId, messageId);
+        var userId = Context.User.GetUserId();
+        if (userId is null)
+            return Error.Unauthorized(description: "Unauthorized");
+
+        var result = await messageReactingService.RemoveReactionFromMessage(
+            conversationId,
+            messageId,
+            userId.Value,
+            Context.ConnectionAborted);
         if (result.IsError)
             return result.Errors;
 
         await Clients.Group(conversationId.ToString()).SendAsync(
             "RemoveReaction",
             messageId.ToString(),
+            userId.Value.ToString(),
             Context.ConnectionAborted);
 
         return Result.Success;

@@ -30,42 +30,23 @@ namespace Vivcord.Server.Services.MessagingServices
             Guid currentUserId,
             CancellationToken cancellationToken = default)
         {
-            var conversationData = await dbContext.Conversations
+            var conversation = await dbContext.Conversations
                 .AsNoTracking()
                 .Where(c => c.Id == conversationId)
                 .Select(c => new
                 {
                     c.Id,
                     c.Type,
-                    IsMember = c.Members.Any(m => m.UserId == currentUserId && m.Status == MemberStatus.Joined),
-                    Messages = c.Messages
-                        .OrderBy(m => m.Id)
-                        .Select(m => new
-                        {
-                            m.Id,
-                            m.ConversationId,
-                            m.SenderId,
-                            SenderName = string.IsNullOrEmpty(m.Sender.DisplayName)
-                                ? m.Sender.UserName
-                                : m.Sender.DisplayName,
-                            SenderAvatarUrl = m.Sender.ProfilePictureUrl,
-                            Text = m.Content,
-                            m.Reaction,
-                            m.AttachmentUrl,
-                            m.AttachmentType,
-                            m.CreatedAt,
-                            m.EditedAt
-                        })
-                        .ToList()
+                    IsMember = c.Members.Any(m => m.UserId == currentUserId && m.Status == MemberStatus.Joined)
                 })
                 .FirstOrDefaultAsync(cancellationToken);
 
-            if (conversationData == null)
+            if (conversation == null)
                 return Error.NotFound("Conversation.NotFound", $"Conversation with ID {conversationId} was not found.");
 
-            if (!conversationData.IsMember)
+            if (!conversation.IsMember)
             {
-                if (conversationData.Type == ConversationType.Group)
+                if (conversation.Type == ConversationType.Group)
                 {
                     return Error.Forbidden("Conversation.Forbidden", "You are not a member of this group.");
                 }
@@ -73,7 +54,33 @@ namespace Vivcord.Server.Services.MessagingServices
                 return Error.Forbidden("Conversation.Forbidden", "You are not a participant in this conversation.");
             }
 
-            var result = conversationData.Messages.Select(m => new MessageDto
+            var messages = await dbContext.Messages
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Where(m => m.ConversationId == conversationId)
+                .OrderBy(m => m.Id)
+                .Select(m => new
+                {
+                    m.Id,
+                    m.ConversationId,
+                    m.SenderId,
+                    SenderName = string.IsNullOrEmpty(m.Sender.DisplayName)
+                        ? m.Sender.UserName
+                        : m.Sender.DisplayName,
+                    SenderAvatarUrl = m.Sender.ProfilePictureUrl,
+                    Text = m.Content,
+                    Reactions = m.Reactions
+                        .OrderBy(r => r.CreatedAt)
+                        .Select(r => new MessageReactionDto(r.UserId, r.Reaction, r.CreatedAt))
+                        .ToList(),
+                    m.AttachmentUrl,
+                    m.AttachmentType,
+                    m.CreatedAt,
+                    m.EditedAt
+                })
+                .ToListAsync(cancellationToken);
+
+            var result = messages.Select(m => new MessageDto
             {
                 Id = m.Id,
                 ConversationId = m.ConversationId,
@@ -81,7 +88,7 @@ namespace Vivcord.Server.Services.MessagingServices
                 SenderName = m.SenderName,
                 SenderAvatarUrl = m.SenderAvatarUrl,
                 Text = m.Text,
-                Reaction = m.Reaction,
+                Reactions = m.Reactions,
                 AttachmentUrl = ResolveAttachmentUrl(m.AttachmentUrl),
                 AttachmentType = m.AttachmentType,
                 CreatedAt = m.CreatedAt,

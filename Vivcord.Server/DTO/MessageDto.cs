@@ -2,6 +2,12 @@ using System.Text.Json.Serialization;
 
 namespace Vivcord.Server.DTO
 {
+    public record MessageReactionDto(
+        Guid UserId,
+        string Reaction,
+        DateTimeOffset CreatedAt
+    );
+
     public record MessageDto
     {
         [JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
@@ -14,13 +20,14 @@ namespace Vivcord.Server.DTO
         public string? SenderName { get; init; }
         public string? SenderAvatarUrl { get; init; }
         public required string Text { get; init; }
-        public string? Reaction { get; init; }
+        public IReadOnlyList<MessageReactionDto> Reactions { get; init; } = [];
         public string? AttachmentUrl { get; init; }
         public string? AttachmentType { get; init; }
         public DateTimeOffset CreatedAt { get; init; }
         public DateTimeOffset? EditedAt { get; init; }
 
         // Convenience / backward compatibility aliases
+        public string? Reaction => Reactions.FirstOrDefault()?.Reaction;
         public DateTimeOffset SentAt => CreatedAt;
         public DateTimeOffset Timestamp => CreatedAt;
 
