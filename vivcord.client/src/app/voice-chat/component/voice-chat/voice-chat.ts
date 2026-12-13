@@ -22,10 +22,9 @@ export class VoiceChatComponent implements OnInit {
   protected readonly selectedFrameRate = signal<30 | 60>(30);
   protected readonly includeAudio = signal<boolean>(true);
 
-  protected readonly localDisplayName = computed(() => {
-    const user = this.accountService.currentUser();
-    return user?.displayName || (user?.email ? user.email.split('@')[0] : 'You');
-  });
+  protected readonly localDisplayName = computed(
+    () => this.accountService.currentUser()?.displayName || 'You'
+  );
 
   protected readonly localAvatarInitials = computed(() => {
     const name = this.localDisplayName();

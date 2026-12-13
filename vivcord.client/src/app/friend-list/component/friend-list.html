@@ -4,16 +4,16 @@
     <div class="user-profile-left">
       <div class="avatar-wrapper">
         <div class="user-avatar-circle">
-          @if (userProfilePictureUrl()) {
-            <img [src]="userProfilePictureUrl()" alt="Avatar" class="avatar-img-circle" />
+          @if (store.userProfilePictureUrl()) {
+            <img [src]="store.userProfilePictureUrl()" alt="Avatar" class="avatar-img-circle" />
           } @else {
-            <span>{{ userAvatarInitials() }}</span>
+            <span>{{ store.userAvatarInitials() }}</span>
           }
         </div>
         <span class="status-dot online"></span>
       </div>
       <div class="user-profile-info">
-        <span class="user-profile-name">{{ userDisplayName() }}</span>
+        <span class="user-profile-name">{{ store.userDisplayName() }}</span>
         <span class="user-profile-status">Online</span>
       </div>
     </div>
@@ -29,34 +29,34 @@
   <!-- 2. Middle Section: Chats List -->
   <div class="chats-nav-header">
     <div class="nav-tabs">
-      <button 
-        type="button" 
-        class="nav-tab-btn" 
-        [class.active]="activeTab() === 'chats'" 
-        (click)="activeTab.set('chats')">
+      <button
+        type="button"
+        class="nav-tab-btn"
+        [class.active]="store.activeTab() === 'chats'"
+        (click)="store.setActiveTab('chats')">
         <span>Chats</span>
-        @if (incomingRequests().length > 0) {
-          <span class="tab-badge">{{ incomingRequests().length }}</span>
+        @if (store.incomingRequestsCount() > 0) {
+          <span class="tab-badge">{{ store.incomingRequestsCount() }}</span>
         }
       </button>
-      <button 
-        type="button" 
-        class="nav-tab-btn" 
-        [class.active]="activeTab() === 'groups'" 
-        (click)="activeTab.set('groups')">
+      <button
+        type="button"
+        class="nav-tab-btn"
+        [class.active]="store.activeTab() === 'groups'"
+        (click)="store.setActiveTab('groups')">
         <span>Groups</span>
-        @if (pendingGroupInvites().length > 0) {
-          <span class="tab-badge">{{ pendingGroupInvites().length }}</span>
+        @if (store.pendingGroupInvitesCount() > 0) {
+          <span class="tab-badge">{{ store.pendingGroupInvitesCount() }}</span>
         }
       </button>
     </div>
 
     <div class="nav-actions">
-      @if (activeTab() === 'chats') {
-        <button 
-          type="button" 
-          class="btn-icon-action" 
-          (click)="toggleAddFriend()" 
+      @if (store.activeTab() === 'chats') {
+        <button
+          type="button"
+          class="btn-icon-action"
+          (click)="store.toggleAddFriend()"
           title="Send friend request">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"/>
@@ -64,10 +64,10 @@
           </svg>
         </button>
       } @else {
-        <button 
-          type="button" 
-          class="btn-icon-action" 
-          (click)="toggleCreateGroup()" 
+        <button
+          type="button"
+          class="btn-icon-action"
+          (click)="store.toggleCreateGroup()"
           title="Create group">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"/>
@@ -79,38 +79,42 @@
   </div>
 
   <!-- Expandable Add Friend input box -->
-  @if (showAddFriend() && activeTab() === 'chats') {
+  @if (store.showAddFriend() && store.activeTab() === 'chats') {
     <div class="quick-add-box">
-      <input 
-        #friendInput 
-        type="text" 
-        placeholder="User nickname..." 
-        (keyup.enter)="addFriend(friendInput.value); friendInput.value = ''"
-        autofocus 
+      <input
+        #friendInput
+        type="text"
+        placeholder="User nickname..."
+        [disabled]="store.isAddingFriend()"
+        (keyup.enter)="store.addFriend(friendInput.value); friendInput.value = ''"
+        autofocus
       />
-      <button 
-        type="button" 
-        class="btn-submit-add" 
-        (click)="addFriend(friendInput.value); friendInput.value = ''">
+      <button
+        type="button"
+        class="btn-submit-add"
+        [disabled]="store.isAddingFriend()"
+        (click)="store.addFriend(friendInput.value); friendInput.value = ''">
         Add
       </button>
     </div>
   }
 
   <!-- Expandable Create Group input box -->
-  @if (showCreateGroup() && activeTab() === 'groups') {
+  @if (store.showCreateGroup() && store.activeTab() === 'groups') {
     <div class="quick-add-box">
-      <input 
-        #groupInput 
-        type="text" 
-        placeholder="New group name..." 
-        (keyup.enter)="createGroup(groupInput.value); groupInput.value = ''"
-        autofocus 
+      <input
+        #groupInput
+        type="text"
+        placeholder="New group name..."
+        [disabled]="store.isCreatingGroup()"
+        (keyup.enter)="store.createGroup(groupInput.value); groupInput.value = ''"
+        autofocus
       />
-      <button 
-        type="button" 
-        class="btn-submit-add" 
-        (click)="createGroup(groupInput.value); groupInput.value = ''">
+      <button
+        type="button"
+        class="btn-submit-add"
+        [disabled]="store.isCreatingGroup()"
+        (click)="store.createGroup(groupInput.value); groupInput.value = ''">
         Create
       </button>
     </div>
@@ -118,12 +122,12 @@
 
   <!-- Recent Chats List (Scrollable Area) -->
   <div class="chat-list-scrollable">
-    @if (activeTab() === 'chats') {
+    @if (store.activeTab() === 'chats') {
       <div class="chat-items-list">
         <!-- Incoming Friend Requests -->
-        @if (incomingRequests().length > 0) {
-          <div class="sidebar-section-label">Incoming Requests — {{ incomingRequests().length }}</div>
-          @for (req of incomingRequests(); track req.conversationId) {
+        @if (store.incomingRequests().length > 0) {
+          <div class="sidebar-section-label">Incoming Requests — {{ store.incomingRequestsCount() }}</div>
+          @for (req of store.incomingRequests(); track req.conversationId) {
             <div class="chat-list-item request-item">
               <div class="chat-item-avatar-wrapper">
                 <div class="chat-item-avatar">
@@ -166,9 +170,9 @@
         }
 
         <!-- Outgoing Friend Requests -->
-        @if (outgoingRequests().length > 0) {
-          <div class="sidebar-section-label">Outgoing Requests — {{ outgoingRequests().length }}</div>
-          @for (req of outgoingRequests(); track req.conversationId) {
+        @if (store.outgoingRequests().length > 0) {
+          <div class="sidebar-section-label">Outgoing Requests — {{ store.outgoingRequests().length }}</div>
+          @for (req of store.outgoingRequests(); track req.conversationId) {
             <div class="chat-list-item request-item">
               <div class="chat-item-avatar-wrapper">
                 <div class="chat-item-avatar">
@@ -201,17 +205,17 @@
           }
         }
 
-        @if (incomingRequests().length > 0 || outgoingRequests().length > 0) {
+        @if (store.incomingRequests().length > 0 || store.outgoingRequests().length > 0) {
           <div class="sidebar-section-label">Direct Messages</div>
         }
 
-        @for (friend of friendList(); track friend.id) {
-          <div 
-            class="chat-list-item" 
+        @for (friend of store.friends(); track friend.id) {
+          <div
+            class="chat-list-item"
             [class.active]="isChatActive(friend.userName)"
             (click)="navigateToChat(friend.userName)"
             role="button">
-            
+
             <div class="chat-item-avatar-wrapper">
               <div class="chat-item-avatar">
                 @if (friend.profilePictureUrl) {
@@ -227,10 +231,10 @@
               <span class="chat-item-name">{{ friend.displayName || friend.userName }}</span>
             </div>
 
-            <button 
-              type="button" 
-              class="btn-remove-chat" 
-              (click)="removeFriend(friend.userName, $event)" 
+            <button
+              type="button"
+              class="btn-remove-chat"
+              (click)="removeFriend(friend.userName, $event)"
               title="Remove friend">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="18" y1="6" x2="6" y2="18"/>
@@ -239,7 +243,7 @@
             </button>
           </div>
         } @empty {
-          @if (incomingRequests().length === 0 && outgoingRequests().length === 0) {
+          @if (store.incomingRequests().length === 0 && store.outgoingRequests().length === 0) {
             <div class="empty-chats-state">
               <p>No chats yet</p>
               <small>Click + to send a friend request</small>
@@ -250,9 +254,9 @@
     } @else {
       <div class="chat-items-list">
         <!-- Pending Group Invites -->
-        @if (pendingGroupInvites().length > 0) {
-          <div class="sidebar-section-label">Group Invites — {{ pendingGroupInvites().length }}</div>
-          @for (invite of pendingGroupInvites(); track invite.id) {
+        @if (store.pendingGroupInvites().length > 0) {
+          <div class="sidebar-section-label">Group Invites — {{ store.pendingGroupInvitesCount() }}</div>
+          @for (invite of store.pendingGroupInvites(); track invite.id) {
             <div class="chat-list-item request-item">
               <div class="chat-item-avatar-wrapper">
                 <div class="chat-item-avatar group-avatar">
@@ -291,13 +295,13 @@
           <div class="sidebar-section-label">My Groups</div>
         }
 
-        @for (group of groupList(); track group.id) {
-          <div 
-            class="chat-list-item" 
+        @for (group of store.groups(); track group.id) {
+          <div
+            class="chat-list-item"
             [class.active]="isGroupActive(group.id)"
             (click)="navigateToGroup(group.id)"
             role="button">
-            
+
             <div class="chat-item-avatar-wrapper">
               <div class="chat-item-avatar group-avatar">
                 <span>#</span>
@@ -309,7 +313,7 @@
             </div>
           </div>
         } @empty {
-          @if (pendingGroupInvites().length === 0) {
+          @if (store.pendingGroupInvites().length === 0) {
             <div class="empty-chats-state">
               <p>No groups yet</p>
               <small>Click + to create a group</small>
