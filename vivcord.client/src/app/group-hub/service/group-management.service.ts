@@ -1,6 +1,6 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, Subject, map, tap } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { environment } from '@environments/environment';
 import {
   ConversationDTO,
@@ -43,25 +43,6 @@ export class GroupManagementService {
   private readonly _groupUrl = `${environment.apiUrl}/Group`;
   private readonly _conversationUrl = `${environment.apiUrl}/Conversation`;
 
-  public readonly groupList = signal<GroupChatDTO[]>([]);
-  public readonly pendingGroupInvites = signal<GroupChatDTO[]>([]);
-
-  public readonly groupsChanged$ = new Subject<void>();
-
-  public notifyGroupsChanged(): void {
-    this.groupsChanged$.next();
-    this.refreshAll();
-  }
-
-  public refreshAll(): void {
-    this.getMyGroups().subscribe({
-      error: err => console.error('failed to refresh groups', err),
-    });
-    this.getPendingInvites().subscribe({
-      error: err => console.error('failed to refresh pending group invites', err),
-    });
-  }
-
   public getUserConversations(): Observable<ConversationDTO[]> {
     return this._http
       .get<ConversationDTO[]>(this._conversationUrl, { withCredentials: true })
@@ -75,27 +56,21 @@ export class GroupManagementService {
   }
 
   public deleteConversation(conversationId: string): Observable<void> {
-    return this._http
-      .delete<void>(`${this._conversationUrl}/delete/${conversationId}`, { withCredentials: true })
-      .pipe(tap(() => this.notifyGroupsChanged()));
+    return this._http.delete<void>(`${this._conversationUrl}/delete/${conversationId}`, {
+      withCredentials: true,
+    });
   }
 
   public getMyGroups(): Observable<GroupChatDTO[]> {
     return this._http
       .get<GroupChatDTO[]>(`${this._groupUrl}/my-groups`, { withCredentials: true })
-      .pipe(
-        map(list => list.map(normalizeConversation)),
-        tap(groups => this.groupList.set(groups))
-      );
+      .pipe(map(list => list.map(normalizeConversation)));
   }
 
   public getPendingInvites(): Observable<GroupChatDTO[]> {
     return this._http
       .get<GroupChatDTO[]>(`${this._groupUrl}/pending-invites`, { withCredentials: true })
-      .pipe(
-        map(list => list.map(normalizeConversation)),
-        tap(invites => this.pendingGroupInvites.set(invites))
-      );
+      .pipe(map(list => list.map(normalizeConversation)));
   }
 
   public getGroup(conversationId: string): Observable<GroupChatDTO> {
@@ -106,25 +81,20 @@ export class GroupManagementService {
     const dto: CreateGroupChatDTO = { name };
     return this._http
       .post<GroupChatDTO>(`${this._groupUrl}/create`, dto, { withCredentials: true })
-      .pipe(
-        map(normalizeConversation),
-        tap(() => this.notifyGroupsChanged())
-      );
+      .pipe(map(normalizeConversation));
   }
 
   public deleteGroup(conversationId: string): Observable<void> {
-    return this._http
-      .delete<void>(`${this._groupUrl}/delete/${conversationId}`, { withCredentials: true })
-      .pipe(tap(() => this.notifyGroupsChanged()));
+    return this._http.delete<void>(`${this._groupUrl}/delete/${conversationId}`, {
+      withCredentials: true,
+    });
   }
 
   public inviteMember(conversationId: string, username: string): Observable<void> {
     const body: InviteToGroupRequest = { username };
-    return this._http.post<void>(
-      `${this._groupUrl}/invite/${conversationId}`,
-      body,
-      { withCredentials: true }
-    );
+    return this._http.post<void>(`${this._groupUrl}/invite/${conversationId}`, body, {
+      withCredentials: true,
+    });
   }
 
   public addMember(conversationId: string, userName: string): Observable<void> {
@@ -132,21 +102,27 @@ export class GroupManagementService {
   }
 
   public acceptInvite(conversationId: string): Observable<void> {
-    return this._http
-      .post<void>(`${this._groupUrl}/accept/${conversationId}`, {}, { withCredentials: true })
-      .pipe(tap(() => this.notifyGroupsChanged()));
+    return this._http.post<void>(
+      `${this._groupUrl}/accept/${conversationId}`,
+      {},
+      { withCredentials: true }
+    );
   }
 
   public declineInvite(conversationId: string): Observable<void> {
-    return this._http
-      .post<void>(`${this._groupUrl}/decline/${conversationId}`, {}, { withCredentials: true })
-      .pipe(tap(() => this.notifyGroupsChanged()));
+    return this._http.post<void>(
+      `${this._groupUrl}/decline/${conversationId}`,
+      {},
+      { withCredentials: true }
+    );
   }
 
   public leaveGroup(conversationId: string): Observable<void> {
-    return this._http
-      .post<void>(`${this._groupUrl}/leave/${conversationId}`, {}, { withCredentials: true })
-      .pipe(tap(() => this.notifyGroupsChanged()));
+    return this._http.post<void>(
+      `${this._groupUrl}/leave/${conversationId}`,
+      {},
+      { withCredentials: true }
+    );
   }
 
   public kickMember(conversationId: string, userName: string): Observable<void> {
@@ -162,10 +138,8 @@ export class GroupManagementService {
 
   public assignAdmin(conversationId: string, newAdminUsername: string): Observable<void> {
     const body: AssignAdminRequest = { newAdminUsername };
-    return this._http.post<void>(
-      `${this._groupUrl}/assign-admin/${conversationId}`,
-      body,
-      { withCredentials: true }
-    );
+    return this._http.post<void>(`${this._groupUrl}/assign-admin/${conversationId}`, body, {
+      withCredentials: true,
+    });
   }
 }

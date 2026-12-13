@@ -1,4 +1,4 @@
-@if (groupId()) {
+@if (store.groupId()) {
 <div class="chat-container">
 
   <!-- 1. Group Chat Header -->
@@ -10,7 +10,7 @@
         </div>
       </div>
       <div class="header-user-info">
-        <h2 class="header-user-name">{{ groupTitle() }}</h2>
+        <h2 class="header-user-name">{{ store.groupTitle() }}</h2>
       </div>
     </div>
 
@@ -28,8 +28,8 @@
           <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
         </svg>
         <span>Members</span>
-        @if (membersCount()) {
-          <span class="members-badge">{{ membersCount() }}</span>
+        @if (store.membersCount()) {
+          <span class="members-badge">{{ store.membersCount() }}</span>
         }
       </button>
 
@@ -37,14 +37,14 @@
       <button
         id="group-voice-call-btn"
         class="btn-call"
-        [class.in-call]="isCallActive()"
-        [class.starting]="isStartingCall()"
-        (click)="handleCallAction()"
-        [disabled]="isStartingCall()"
-        [title]="isCallActive() ? 'End call' : 'Start group call'">
-        @if (isStartingCall()) {
+        [class.in-call]="voiceCallStore.isCallActive()"
+        [class.starting]="voiceCallStore.isStartingCall()"
+        (click)="toggleCall()"
+        [disabled]="voiceCallStore.isStartingCall()"
+        [title]="voiceCallStore.isCallActive() ? 'End call' : 'Start group call'">
+        @if (voiceCallStore.isStartingCall()) {
           <span class="spinner"></span>
-        } @else if (isCallActive()) {
+        } @else if (voiceCallStore.isCallActive()) {
           <!-- End Call Icon (Red) -->
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
@@ -62,31 +62,31 @@
   <!-- 2. Main Messages Stream -->
   <main #messagesViewport class="chat-messages-viewport" (scroll)="reactionsService.closePicker()">
     <div class="chat-messages-container">
-      @for (msg of messages(); track msg.id) {
-        <div class="message-group" [class.is-mine]="isMyMessage(msg.senderId)">
+      @for (msg of store.messages(); track msg.id) {
+        <div class="message-group" [class.is-mine]="store.isMyMessage(msg.senderId)">
           <div class="message-avatar">
-            @if (getSenderAvatarUrl(msg.senderId, msg.senderAvatarUrl)) {
-              <img [src]="getSenderAvatarUrl(msg.senderId, msg.senderAvatarUrl)" alt="Avatar" class="avatar-img-circle" />
+            @if (store.getSenderAvatarUrl(msg.senderId, msg.senderAvatarUrl)) {
+              <img [src]="store.getSenderAvatarUrl(msg.senderId, msg.senderAvatarUrl)" alt="Avatar" class="avatar-img-circle" />
             } @else {
-              <span>{{ getSenderInitials(msg.senderId, msg.senderName) }}</span>
+              <span>{{ store.getSenderInitials(msg.senderId, msg.senderName) }}</span>
             }
           </div>
 
           <div class="message-content-wrapper">
             <div class="message-header-meta">
-              <span class="sender-name">{{ getSenderDisplayName(msg.senderId, msg.senderName) }}</span>
+              <span class="sender-name">{{ store.getSenderDisplayName(msg.senderId, msg.senderName) }}</span>
               <span class="message-time">{{ formatMessageTime(msg.timestamp) }}</span>
             </div>
 
             <app-message-reactions
               [message]="msg"
-              [conversationId]="groupId()"
-              [currentUserId]="senderId()"
-              [userNames]="reactionUserNames()"
+              [conversationId]="store.groupId()"
+              [currentUserId]="store.senderId()"
+              [userNames]="store.reactionUserNames()"
               (reactionApplied)="onReactionEvent($event)">
               <div class="message-bubble"
-                   [class.bubble-self]="isMyMessage(msg.senderId)"
-                   [class.bubble-other]="!isMyMessage(msg.senderId)"
+                   [class.bubble-self]="store.isMyMessage(msg.senderId)"
+                   [class.bubble-other]="!store.isMyMessage(msg.senderId)"
                    [class.only-attachment]="!msg.text && msg.attachmentUrl">
                 @if (msg.text) {
                   <p class="message-text">{{ msg.text }}</p>
@@ -146,11 +146,14 @@
         type="button"
         class="btn-media-attach"
         (click)="fileInput.click()"
-        [disabled]="isUploading()"
-        title="Attach media">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-        </svg>
+        [title]="store.isUploading() ? 'Uploading media...' : 'Attach media'">
+        @if (store.isUploading()) {
+          <span class="spinner"></span>
+        } @else {
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+          </svg>
+        }
       </button>
 
       <!-- GIF Button -->
@@ -160,7 +163,6 @@
           class="btn-gif"
           [class.active]="showGifPicker()"
           (click)="toggleGifPicker(); $event.stopPropagation()"
-          [disabled]="isUploading()"
           title="Send a GIF">
           GIF
         </button>
@@ -180,7 +182,6 @@
           [value]="messageText()"
           (input)="messageText.set($any($event.target).value)"
           (keyup.enter)="send(msgInput.value); msgInput.value = ''"
-          [disabled]="isUploading()"
           autofocus
         />
       </div>
@@ -189,16 +190,12 @@
         type="button"
         class="btn-send-message icon-only"
         (click)="send(msgInput.value); msgInput.value = ''"
-        [disabled]="isUploading() || (!messageText().trim() && !selectedFile())"
+        [disabled]="!messageText().trim() && !selectedFile()"
         title="Send">
-        @if (isUploading()) {
-          <span class="spinner"></span>
-        } @else {
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="22" y1="2" x2="11" y2="13"/>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-          </svg>
-        }
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"/>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </svg>
       </button>
     </div>
   </footer>
@@ -218,7 +215,7 @@
               <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
             </svg>
             <h3>Group Members</h3>
-            <span class="members-count-pill">{{ membersCount() }}</span>
+            <span class="members-count-pill">{{ store.membersCount() }}</span>
           </div>
           <button type="button" class="btn-close-modal" (click)="closeMembersModal()" title="Close">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
@@ -229,7 +226,7 @@
         </div>
 
         <!-- Add Member Section (Top) -->
-        @if (isAdmin()) {
+        @if (store.isAdmin()) {
           <div class="members-modal-add-section">
             <label class="add-section-label">Invite member by nickname</label>
             <div class="add-member-input-row">
@@ -242,17 +239,17 @@
                   class="modal-add-input"
                   [value]="inviteNickname()"
                   (input)="inviteNickname.set($any($event.target).value)"
-                  [disabled]="isAddingMember()"
-                  (keyup.enter)="addMember(newMemberInput.value, newMemberInput)"
+                  [disabled]="store.isAddingMember()"
+                  (keyup.enter)="addMember(newMemberInput.value)"
                   autofocus
                 />
               </div>
               <button
                 type="button"
                 class="btn-modal-add"
-                [disabled]="isAddingMember() || !inviteNickname().trim()"
-                (click)="addMember(newMemberInput.value, newMemberInput)">
-                @if (isAddingMember()) {
+                [disabled]="store.isAddingMember() || !inviteNickname().trim()"
+                (click)="addMember(newMemberInput.value)">
+                @if (store.isAddingMember()) {
                   <span class="spinner-small"></span>
                 } @else {
                   <span>Invite</span>
@@ -260,24 +257,24 @@
               </button>
             </div>
 
-            @if (addMemberError()) {
+            @if (store.addMemberError()) {
               <div class="modal-feedback-alert error">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                   <circle cx="12" cy="12" r="10"/>
                   <line x1="12" y1="8" x2="12" y2="12"/>
                   <line x1="12" y1="16" x2="12.01" y2="16"/>
                 </svg>
-                <span>{{ addMemberError() }}</span>
+                <span>{{ store.addMemberError() }}</span>
               </div>
             }
 
-            @if (addMemberSuccess()) {
+            @if (store.addMemberSuccess()) {
               <div class="modal-feedback-alert success">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
                   <polyline points="22 4 12 14.01 9 11.01"/>
                 </svg>
-                <span>{{ addMemberSuccess() }}</span>
+                <span>{{ store.addMemberSuccess() }}</span>
               </div>
             }
           </div>
@@ -285,17 +282,17 @@
 
         <!-- Members List Section -->
         <div class="members-modal-list-section">
-          <span class="list-section-header">MEMBERS — {{ membersCount() }}</span>
+          <span class="list-section-header">MEMBERS — {{ store.membersCount() }}</span>
 
           <div class="members-scrollable-list">
-            @for (m of members(); track m.userId) {
+            @for (m of store.members(); track m.userId) {
               <div class="member-row-card">
                 <div class="member-avatar-col">
                   @if (m.profilePictureUrl) {
                     <img [src]="m.profilePictureUrl" alt="Avatar" class="member-avatar-img" />
                   } @else {
                     <div class="member-avatar-placeholder">
-                      {{ getMemberInitials(m.displayName || m.userName) }}
+                      {{ store.getMemberInitials(m.displayName || m.userName) }}
                     </div>
                   }
                 </div>
@@ -314,23 +311,23 @@
                     @if (m.status === 'Pending') {
                       <span class="badge-role-pending" title="Pending invitation">Invited</span>
                     }
-                    @if (isMyMessage(m.userId)) {
+                    @if (store.isMyMessage(m.userId)) {
                       <span class="badge-role-you">You</span>
                     }
                   </div>
                   <span class="member-username">&#64;{{ m.userName }}</span>
                 </div>
 
-                @if (isAdmin() && !isMyMessage(m.userId)) {
+                @if (store.isAdmin() && !store.isMyMessage(m.userId)) {
                   <div class="member-row-actions">
                     @if (m.status === 'Joined' && m.role !== 'Admin') {
                       <button
                         type="button"
                         class="btn-promote-member"
-                        [disabled]="isAssigningAdmin() === m.userName"
-                        (click)="assignAdmin(m.userName)"
+                        [disabled]="store.assigningAdminUsername() === m.userName"
+                        (click)="store.assignAdmin(m.userName)"
                         title="Transfer Admin Role">
-                        @if (isAssigningAdmin() === m.userName) {
+                        @if (store.assigningAdminUsername() === m.userName) {
                           <span class="spinner-small"></span>
                         } @else {
                           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
@@ -343,10 +340,10 @@
                     <button
                       type="button"
                       class="btn-remove-member"
-                      [disabled]="isRemovingMember() === m.userName"
-                      (click)="removeMember(m.userName)"
+                      [disabled]="store.removingMemberUsername() === m.userName"
+                      (click)="store.removeMember(m.userName)"
                       [title]="m.status === 'Pending' ? 'Cancel invitation' : 'Kick member'">
-                      @if (isRemovingMember() === m.userName) {
+                      @if (store.removingMemberUsername() === m.userName) {
                         <span class="spinner-small"></span>
                       } @else {
                         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
@@ -371,17 +368,17 @@
           <button
             type="button"
             class="btn-group-footer-action leave"
-            [disabled]="isLeavingOrDeleting()"
-            (click)="leaveGroup()">
+            [disabled]="store.isLeavingOrDeleting()"
+            (click)="store.leaveGroup()">
             Leave Group
           </button>
 
-          @if (isAdmin()) {
+          @if (store.isAdmin()) {
             <button
               type="button"
               class="btn-group-footer-action delete"
-              [disabled]="isLeavingOrDeleting()"
-              (click)="deleteGroup()">
+              [disabled]="store.isLeavingOrDeleting()"
+              (click)="store.deleteGroup()">
               Delete Group
             </button>
           }
